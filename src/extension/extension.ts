@@ -5,6 +5,7 @@ import os from "node:os";
 import { loadConfig, saveConfig, configPath, DEFAULT_CONFIG, ASSET_DIRS, keysFile, readManifest, getKey, type ManifestEntry, type Engine } from "../core/project.js";
 import { detectTools } from "../core/system.js";
 import { ADDONS, addonStatus, installScript, gfToolsDir } from "../core/addons.js";
+import { registerWizard } from "./wizard.js";
 
 const SERVERS: { id: string; label: string }[] = [
   { id: "engine", label: "Game Forge · Project & Engines" },
@@ -67,6 +68,12 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("gameforge.installAudio", installAudioEngines),
   );
 
+  registerWizard(ctx, (root, o) => setupProject(ctx, root, o), () => {
+    const prev = { ...process.env };
+    Object.assign(process.env, toolEnv());
+    try { const t = detectTools(); return { godot: !!t.godot, unity: !!t.unity, unreal: !!t.unreal }; } finally { for (const k of Object.keys(toolEnv())) if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k]; }
+  });
+
   // ---------------------------------------------------------------- assets view
   const tree = new AssetsProvider();
   ctx.subscriptions.push(vscode.window.registerTreeDataProvider("gameforge.assets", tree));
@@ -102,11 +109,19 @@ async function initProject(ctx: vscode.ExtensionContext): Promise<void> {
   const name = await vscode.window.showInputBox({ title: "Game name", value: path.basename(root) });
   if (!name) return;
   const langs = await vscode.window.showInputBox({ title: "Languages (comma separated ISO codes)", value: "en,es" });
+  setupProject(ctx, root, { name, engine: engine.label, languages: (langs || "en,es").split(",").map((s) => s.trim()).filter(Boolean) });
+  vscode.window.showInformationMessage(`Game Forge ready for "${name}" (${engine.label}). Claude Code: .mcp.json, .claude/skills, .claude/agents and /new-game written. Ask the agent to "create the ${engine.label} project" or run "Game Forge: New Game" to describe your game.`);
+}
+
+/** Config, asset folders, .mcp.json, skills, agents, /new-game and CLAUDE.md for a game folder. Used by Initialize and by the New Game wizard. */
+function setupProject(ctx: vscode.ExtensionContext, root: string, o: { name: string; engine: string; languages: string[] }): void {
+  const name = o.name;
   const cfg = fs.existsSync(configPath(root)) ? loadConfig(root) : structuredClone(DEFAULT_CONFIG);
   cfg.name = name;
-  cfg.engine = engine.label as Engine;
-  cfg.languages = (langs || "en,es").split(",").map((s) => s.trim()).filter(Boolean);
+  cfg.engine = o.engine as Engine;
+  cfg.languages = o.languages.length ? o.languages : ["en", "es"];
   if (!getKey("openai")) cfg.providers.image = "sdxl";
+  Object.assign(process.env, toolEnv());
   const tools = detectTools(cfg);
   cfg.tools = Object.fromEntries(Object.entries({ blender: tools.blender, godot: tools.godot, unity: tools.unity, unreal: tools.unreal, ffmpeg: tools.ffmpeg, python: tools.python }).filter(([, v]) => !!v)) as GameForgeTools;
   saveConfig(root, cfg);
@@ -120,17 +135,14 @@ async function initProject(ctx: vscode.ExtensionContext): Promise<void> {
   mcp.mcpServers = mcp.mcpServers || {};
   for (const s of SERVERS) mcp.mcpServers[`gameforge-${s.id}`] = { command: "node", args: [path.join(serversDir, `${s.id}.mjs`)], env: { GAMEFORGE_PROJECT: root } };
   fs.writeFileSync(mcpPath, JSON.stringify(mcp, null, 2) + "\n");
-  const skillsSrc = path.join(ctx.extensionPath, "dist", "skills");
-  const skillsDst = path.join(root, ".claude", "skills");
-  copyDir(skillsSrc, skillsDst);
+  copyDir(path.join(ctx.extensionPath, "dist", "skills"), path.join(root, ".claude", "skills"));
   // studio agents + /new-game command
   copyDir(path.join(ctx.extensionPath, "dist", "agents"), path.join(root, ".claude", "agents"));
   copyDir(path.join(ctx.extensionPath, "dist", "commands"), path.join(root, ".claude", "commands"));
   const claudeMd = path.join(root, "CLAUDE.md");
   if (!fs.existsSync(claudeMd)) {
-    fs.writeFileSync(claudeMd, `# ${name}\n\nGame built with Game Forge (engine: ${cfg.engine}, languages: ${cfg.languages.join(", ")}).\n\n- Config: gameforge.config.json — generated assets: ${cfg.assetsDir}/ (manifest.json) — engine project: ${cfg.engineProjectDir}/\n- Use the gameforge-* MCP tools and the game-forge skills to create music, voices, SFX, art, 3D models and dialogue, then engine_import_assets.\n- Keep every player-facing text in all languages.\n- To make a whole game, run /new-game (studio agents in .claude/agents, playbook in the game-studio skill). Follow docs/QUALITY_BAR.md: no emojis, no primitive stand-in characters (use model_human), no placeholder text, run quality_audit before calling anything done.\n`);
+    fs.writeFileSync(claudeMd, `# ${name}\n\nGame built with Game Forge (engine: ${cfg.engine}, languages: ${cfg.languages.join(", ")}).\n\n- Config: gameforge.config.json — generated assets: ${cfg.assetsDir}/ (manifest.json) — engine project: ${cfg.engineProjectDir}/\n- The client's brief is docs/00_brief.md (binding decisions; brief_get). Never contradict it.\n- Use the gameforge-* MCP tools and the game-forge skills to create music, voices, SFX, art, 3D models and dialogue, then engine_import_assets.\n- Keep every player-facing text in all languages.\n- To make a whole game, run /new-game (studio agents in .claude/agents, playbook in the game-studio skill). Follow docs/QUALITY_BAR.md: no emojis, no primitive stand-in characters (use model_human), no placeholder text, run quality_audit before calling anything done.\n`);
   }
-  vscode.window.showInformationMessage(`Game Forge ready for "${name}" (${cfg.engine}). Claude Code: .mcp.json, .claude/skills, .claude/agents and /new-game written. Ask the agent to "create the ${cfg.engine} project" to start.`);
 }
 
 type GameForgeTools = NonNullable<ReturnType<typeof loadConfig>["tools"]>;
@@ -265,9 +277,13 @@ class AssetsProvider implements vscode.TreeDataProvider<AssetItem> {
     if (!e) {
       const groups = [...new Set(list.map((x) => x.type))];
       if (!groups.length) {
-        const i = new AssetItem(null, "No assets yet — run “Game Forge: Initialize Game Project”", vscode.TreeItemCollapsibleState.None);
+        const w = new AssetItem(null, "New game: describe your game", vscode.TreeItemCollapsibleState.None);
+        w.iconPath = new vscode.ThemeIcon("rocket");
+        w.command = { command: "gameforge.newGame", title: "New Game" };
+        const i = new AssetItem(null, "No assets yet", vscode.TreeItemCollapsibleState.None);
+        i.description = "Initialize Game Project";
         i.command = { command: "gameforge.initProject", title: "Init" };
-        return [i];
+        return [w, i];
       }
       return groups.map((g) => {
         const i = new AssetItem(null, `${g} (${list.filter((x) => x.type === g).length})`, vscode.TreeItemCollapsibleState.Expanded, g);

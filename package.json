@@ -2,11 +2,16 @@
   "name": "game-forge",
   "displayName": "Game Forge — AI Game Dev Studio",
   "description": "MCP servers + skills to create games from scratch inside VS Code: 3D models (Blender), music (sampled instruments, local AI songs), neural voices with verification, SFX, ambiences and free sound libraries, concept art, bilingual dialogue and Godot/Unity/Unreal integration.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "publisher": "gameforge",
-  "repository": { "type": "git", "url": "https://github.com/knarfy/game-forge" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/knarfy/game-forge"
+  },
   "homepage": "https://github.com/knarfy/game-forge#readme",
-  "bugs": { "url": "https://github.com/knarfy/game-forge/issues" },
+  "bugs": {
+    "url": "https://github.com/knarfy/game-forge/issues"
+  },
   "license": "MIT",
   "engines": {
     "vscode": "^1.101.0"
@@ -35,6 +40,11 @@
       }
     ],
     "commands": [
+      {
+        "command": "gameforge.newGame",
+        "title": "Game Forge: New Game (wizard)",
+        "icon": "$(rocket)"
+      },
       {
         "command": "gameforge.initProject",
         "title": "Game Forge: Initialize Game Project"
@@ -80,6 +90,11 @@
     },
     "menus": {
       "view/title": [
+        {
+          "command": "gameforge.newGame",
+          "when": "view == gameforge.assets",
+          "group": "navigation"
+        },
         {
           "command": "gameforge.refreshAssets",
           "when": "view == gameforge.assets",
@@ -139,7 +154,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/build.mjs && node test/smoke.mjs",
     "test:studio": "node test/studio.mjs",
-    "package": "node scripts/build.mjs && vsce package --no-dependencies"
+    "package": "node scripts/build.mjs && vsce package --no-dependencies",
+    "test:wizard": "node test/wizard.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

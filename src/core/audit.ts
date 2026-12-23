@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { loadConfig, readManifest } from "./project.js";
+import { checkBrief, loadBrief, briefSummary } from "./brief.js";
 
 /** Objective quality gate for a Game Forge project: catches the tell-tale signs of careless AI output
  *  (emojis, primitive stand-in characters, placeholder text, cliché names/phrases, missing translations,
@@ -146,6 +147,10 @@ export function auditProject(root: string): { findings: Finding[]; summary: Reco
   }
   checked.assets = man.length;
 
+  // 6. the client's brief: engine, languages, excluded things, must-haves
+  findings.push(...checkBrief(root));
+  checked.brief = loadBrief(root) ? 1 : 0;
+
   const summary: Record<string, number> = { errors: findings.filter((f) => f.severity === "error").length, warnings: findings.filter((f) => f.severity === "warning").length };
   for (const f of findings) summary[f.rule] = (summary[f.rule] || 0) + 1;
   return { findings, summary, checked };
@@ -154,6 +159,7 @@ export function auditProject(root: string): { findings: Finding[]; summary: Reco
 // ------------------------------------------------------------------ studio pipeline status
 
 export const STUDIO_PHASES: { id: string; title: string; agent: string; files: string[] }[] = [
+  { id: "brief", title: "Client brief (New Game wizard or producer interview)", agent: "producer (main session)", files: ["docs/00_brief.json"] },
   { id: "research", title: "Market research: niches and trends", agent: "gf-market-researcher", files: ["docs/01_market_research.md"] },
   { id: "concept", title: "Concepts and vision", agent: "gf-creative-director", files: ["docs/02_concepts.md", "docs/03_vision.md"] },
   { id: "design", title: "Game design document", agent: "gf-game-designer", files: ["docs/04_gdd.md"] },
@@ -188,6 +194,7 @@ export function studioStatus(root: string) {
       return { file: f, exists: ok, words };
     });
     let done = files.length > 0 && files.every((f) => f.exists && f.words > 150);
+    if (ph.id === "brief") return { ...ph, done: files[0].exists, files };
     if (ph.id === "build") {
       const scenes = walk(path.join(root, cfg.engineProjectDir, "scenes"), [".json"]).filter((f) => f.endsWith(".scene.json")).length
         + walk(path.join(root, ".gameforge", "scenes"), [".json"]).length;
@@ -209,5 +216,5 @@ export function studioStatus(root: string) {
   const byType: Record<string, number> = {};
   for (const a of man) byType[a.type] = (byType[a.type] || 0) + 1;
   const next = phases.find((p) => !p.done);
-  return { project: cfg.name, engine: cfg.engine, languages: cfg.languages, phases: phases.map(({ files, ...p }) => ({ ...p, files: files.map((f) => `${f.file}${f.exists ? ` (${f.words} words)` : " (missing)"}`) })), asset_list: assetList, assets: byType, next: next ? `${next.id}: ${next.title} -> ${next.agent}` : "all phases have deliverables; run quality_audit and another playtest round" };
+  return { project: cfg.name, engine: cfg.engine, languages: cfg.languages, brief: briefSummary(loadBrief(root)), phases: phases.map(({ files, ...p }) => ({ ...p, files: files.map((f) => `${f.file}${f.exists ? ` (${f.words} words)` : " (missing)"}`) })), asset_list: assetList, assets: byType, next: next ? `${next.id}: ${next.title} -> ${next.agent}` : "all phases have deliverables; run quality_audit and another playtest round" };
 }

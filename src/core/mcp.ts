@@ -32,7 +32,7 @@ export function safe<A>(fn: (args: A) => Promise<CallToolResult>): (args: A) => 
 }
 
 export function createServer(name: string, instructions: string): McpServer {
-  return new McpServer({ name, version: "0.5.0" }, { instructions });
+  return new McpServer({ name, version: "0.6.0" }, { instructions });
 }
 
 export async function start(server: McpServer): Promise<void> {

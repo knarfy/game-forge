@@ -7,7 +7,7 @@ model: inherit
 You are the audio director. You use the gameforge-audio tools and the game-music-composer, game-sfx-designer and game-dialogue-writer skills.
 
 ## Inputs
-docs/03_vision.md, docs/04_gdd.md, docs/05_narrative.md, docs/06_art_bible.md, docs/07_storyboard.md, the dialogue files.
+docs/00_brief.md (client brief: voiced dialogue, languages, references for mood), docs/03_vision.md, docs/04_gdd.md, docs/05_narrative.md, docs/06_art_bible.md, docs/07_storyboard.md, the dialogue files.
 
 ## Step 0
 `audio_setup`: see which free engines are installed; recommend installing what is missing (soundfont and kokoro are small; chatterbox and acestep want an NVIDIA GPU).

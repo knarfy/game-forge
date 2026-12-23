@@ -6,6 +6,7 @@ import { projectRoot, loadConfig, saveConfig, readManifest, configPath, DEFAULT_
 import { detectTools, run, requireTool, spawnDetached, tmpFile } from "../core/system.js";
 import { buildScene, playtestGodot, type SceneSpec } from "../core/scene.js";
 import { auditProject, studioStatus } from "../core/audit.js";
+import { QUESTIONS, STEPS, DECIDE, normalizeBrief, saveBrief, loadBrief, briefMarkdown, briefSummary } from "../core/brief.js";
 import { patchScene, scatterObjects, buildUi, exportGame, LIGHTING_PRESETS, listScenes, loadSpec } from "../core/studio.js";
 import { createEngineProject, importAssets, engineDir, engineProjectExists, findUProject, installRuntime, manifestSummary } from "../core/engine.js";
 
@@ -633,6 +634,53 @@ server.registerTool(
     },
   },
   safe(async ({ platform, smoke_run, out_dir, project_dir }) => textResult(await exportGame(projectRoot(project_dir), { platform, smoke_run, out_dir }))),
+);
+
+server.registerTool(
+  "brief_questions",
+  {
+    title: "Client brief questions",
+    description: `The questions of the New Game wizard (engine, type of game, theme and tone, lore, must-haves, exclusions, languages and audience, studio checkpoints) with the valid choice ids. Use them when there is no docs/00_brief.json: ask the client in chat (a few grouped questions, offering "${DECIDE}" for anything they do not care about), then save the answers with brief_save.`,
+    inputSchema: { language: z.enum(["en", "es"]).default("en") },
+  },
+  safe(async ({ language }) => textResult({
+    decide: DECIDE,
+    steps: STEPS.map((st) => ({ step: st.label[language], questions: QUESTIONS.filter((q) => q.step === st.id).map((q) => ({ id: q.id, kind: q.kind, question: q.label[language], help: q.help?.[language], max: q.max, choices: q.choices?.map((x) => ({ id: x.id, label: x.label[language] })) })) })),
+  })),
+);
+
+server.registerTool(
+  "brief_save",
+  {
+    title: "Save the client brief",
+    description: `Save what the client decided into docs/00_brief.json and docs/00_brief.md (the binding brief every studio agent reads) and carry engine, title and languages into gameforge.config.json. Fields use the ids from brief_questions; omit a field or pass "${DECIDE}" to leave it to the studio. merge:true keeps the fields already saved and only changes the ones given.`,
+    inputSchema: {
+      answers: z.record(z.string(), z.unknown()).describe("e.g. {engine:'godot', genre:['adventure','cozy'], setting:'...', must_have:['...'], avoid:['zombies'], languages:['en','es'], autonomy:'ask_concept'}"),
+      merge: z.boolean().default(true),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ answers, merge, project_dir }) => {
+    const root = projectRoot(project_dir);
+    const prev = merge ? loadBrief(root) : null;
+    const { brief, errors } = normalizeBrief({ ...(prev || {}), ...answers }, prev?.source === "wizard" ? "wizard" : "chat");
+    if (errors.length) throw new Error(`Brief not saved, fix these answers: ${errors.join("; ")}`);
+    const r = saveBrief(root, brief);
+    return textResult({ saved: r, ...briefSummary(brief) });
+  }),
+);
+
+server.registerTool(
+  "brief_get",
+  {
+    title: "Read the client brief",
+    description: "Return the client brief (docs/00_brief.json) as binding decisions plus the questions left to the studio, in the markdown every agent reads. exists:false means there is no brief yet: interview the client (brief_questions) before research starts.",
+    inputSchema: { project_dir: projectDir },
+  },
+  safe(async ({ project_dir }) => {
+    const b = loadBrief(projectRoot(project_dir));
+    return textResult(b ? { ...briefSummary(b), brief: b, markdown: briefMarkdown(b) } : { exists: false });
+  }),
 );
 
 server.registerTool(

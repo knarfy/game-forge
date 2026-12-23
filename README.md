@@ -19,11 +19,26 @@ Y si pides *"hazme un juego"* sin dar ninguna idea, el comando **`/new-game`** p
 **Skills** (`skills/`): `game-studio` (productor que dirige a los agentes), `game-forge` (orquestador de herramientas), `game-music-composer`, `game-dialogue-writer`, `game-3d-designer`, `game-sfx-designer`, `game-concept-art`, `godot-integration`, `unity-integration`, `unreal-integration`.
 
 **Extensión VS Code**: registra los MCP para los agentes de VS Code, añade un panel **Assets** (barra lateral), un **visor 3D** para `.glb` (con animaciones, alambre y giro), y los comandos:
+- `Game Forge: New Game (wizard)`: asistente para empezar un juego (también con el botón de cohete del panel Assets). Ver abajo.
 - `Game Forge: Initialize Game Project`: crea `gameforge.config.json`, `assets/`, `.mcp.json` y `.claude/skills/` para Claude Code.
 - `Game Forge: Set API Key`: ElevenLabs, OpenAI, Stability y Meshy (se guardan en `~/.gameforge/keys.json`).
 - `Game Forge: Check Environment`: herramientas detectadas.
 - `Game Forge: Install Free Audio Engines (music, voices)`: SoundFont, ACE-Step, Kokoro, Piper, Chatterbox (también desde el chat con `audio_setup`).
 - `Game Forge: Install Local AI (MusicGen + SDXL, GPU)`.
+
+## Asistente de nuevo juego
+
+`Game Forge: New Game (wizard)` abre un asistente de 8 pasos: motor (marca los que tienes instalados), tipo de juego (género, 2D/3D, cámara, duración, jugadores), temática y tono (ambientación, tono, estilo visual), lore (idea, protagonista, lugar, conflicto), lo que quieres (una cosa por línea, más referencias de ambiente), lo que no quieres, idiomas y público (idiomas de texto, voz, plataformas, edad) y cómo trabaja el estudio (solo generadores gratuitos o también de pago, parar o no tras el concepto). Cualquier pregunta se puede dejar en **Decide el estudio**.
+
+Al terminar elige la carpeta del juego, prepara todo como *Initialize Game Project*, guarda el brief en `docs/00_brief.json` y `docs/00_brief.md`, y abre Claude Code con `/new-game` ya escrito: solo hay que pulsar Enter.
+
+El brief es vinculante para el estudio:
+- La investigación de mercado estudia el género y la ambientación que elegiste, en vez de escoger nicho.
+- Los tres conceptos cumplen todo lo fijado y solo varían en lo que dejaste abierto; tus nombres, lugares y premisa se respetan.
+- El GDD incluye cada "tiene que estar" en una sección *Client must-haves*.
+- `quality_audit` avisa si el motor o los idiomas cambian (error), si algo excluido aparece en diálogos o UI (error) o en documentos (aviso), y si falta algún imprescindible en el diseño (aviso).
+
+Si alguien escribe `/new-game` sin brief, el productor hace las mismas preguntas en el chat (como mucho dos rondas, con `brief_questions` y `brief_save`) antes de empezar.
 
 ## Estudio de agentes (`/new-game`)
 

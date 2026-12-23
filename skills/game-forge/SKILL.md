@@ -9,7 +9,7 @@ Game Forge gives you five MCP servers. Every generated file lands in the game pr
 
 | Server | Main tools |
 |---|---|
-| gameforge-engine | **studio_status**, **quality_audit**, project_init, engine_status, engine_create_project, engine_import_assets, **scene_build**, **scene_lighting**, **scene_scatter**, **vfx_create**, **cutscene_build**, **ui_build**, **engine_playtest**, **engine_profile**, **engine_export**, engine_check, engine_run_godot, engine_open, assets_list |
+| gameforge-engine | **studio_status**, **quality_audit**, **brief_get**, **brief_save**, **brief_questions**, project_init, engine_status, engine_create_project, engine_import_assets, **scene_build**, **scene_lighting**, **scene_scatter**, **vfx_create**, **cutscene_build**, **ui_build**, **engine_playtest**, **engine_profile**, **engine_export**, engine_check, engine_run_godot, engine_open, assets_list |
 | gameforge-audio | **audio_setup** (free engines), music_compose, music_generate, cast_set_voice, voice_list, voice_audition, voice_speak, voice_verify, sfx_generate, ambience_generate, sound_search, sound_import, sound_library_add, credits_generate, **audio_analyze**, audio_convert |
 | gameforge-3d | model_setup, **model_human** (anatomical people with facial shapes), **model_animate**, model_human_assets, **material_create**, **material_apply**, **env_kit**, **terrain_generate**, **model_optimize**, model_character (blockout only), model_building, model_vehicle, model_prop, model_script, model_preview, model_from_text, model_from_image |
 | gameforge-image | image_generate, image_view, image_process |
