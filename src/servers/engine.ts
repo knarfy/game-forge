@@ -1,0 +1,665 @@
+import fs from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { createServer, start, safe, textResult } from "../core/mcp.js";
+import { projectRoot, loadConfig, saveConfig, readManifest, configPath, DEFAULT_CONFIG, ASSET_DIRS, keysFile, getKey, type Engine, type AssetType } from "../core/project.js";
+import { detectTools, run, requireTool, spawnDetached, tmpFile } from "../core/system.js";
+import { buildScene, playtestGodot, type SceneSpec } from "../core/scene.js";
+import { auditProject, studioStatus } from "../core/audit.js";
+import { patchScene, scatterObjects, buildUi, exportGame, LIGHTING_PRESETS, listScenes, loadSpec } from "../core/studio.js";
+import { createEngineProject, importAssets, engineDir, engineProjectExists, findUProject, installRuntime, manifestSummary } from "../core/engine.js";
+
+const GODOT_CHECKER = `extends SceneTree
+func _scan(dir: String, out: Array) -> void:
+	var d := DirAccess.open(dir)
+	if d == null:
+		return
+	for f in d.get_files():
+		if f.ends_with(".gd") and not f.begins_with(".gameforge"):
+			out.append(dir.path_join(f))
+	for sub in d.get_directories():
+		if not sub.begins_with("."):
+			_scan(dir.path_join(sub), out)
+func _initialize() -> void:
+	var files := []
+	_scan("res://", files)
+	for f in files:
+		var s = load(f)
+		if s == null or (s is GDScript and not s.can_instantiate() and not s.is_abstract()):
+			print("GF_FAIL ", f)
+	print("GF_CHECKED ", files.size())
+	quit()
+`;
+
+/** Shutdown noise Godot prints in headless runs that is not a project error. */
+const BENIGN = /leaked at exit|still in use at exit|ObjectDB instances leaked|resources still in use|Pages in use exist at exit|RID allocations of type|was freed while still in use/i;
+
+const server = createServer(
+  "gameforge-engine",
+  `Game Forge project & engine bridge for Godot 4, Unity 6 and Unreal Engine 5.
+Start with project_init (creates gameforge.config.json: engine, languages, providers), then engine_create_project. Generated assets live in assets/ (see assets_list) and are copied/converted into the engine project with engine_import_assets (Godot: res://assets, glb + ogg; Unity: Assets/GameForge, fbx + ogg; Unreal: imported into /Game/GameForge via editor Python, fbx + wav).
+Use engine_check to compile/validate scripts and engine_run_godot to execute GDScript headless (great for testing logic).
+Build playable levels with scene_build (sky, ground, models with collisions, a player controller, talking NPCs, music) and verify them with engine_playtest (Godot: plays the game, sends keys, walks the player and returns screenshots you can look at).`,
+);
+
+const projectDir = z.string().optional().describe("Game project root. Defaults to the current project.");
+const v3 = z.tuple([z.number(), z.number(), z.number()]);
+const i18n = z.union([z.string(), z.record(z.string(), z.string())]);
+const lightSchema = z.object({
+  name: z.string().optional(),
+  type: z.enum(["omni", "spot"]).default("omni"),
+  position: v3,
+  rotation: v3.optional().describe("Spot direction in degrees (default [-90,0,0] = pointing down)"),
+  color: z.string().optional().describe("Hex; warm tungsten #ffb46b, candle #ff9a4a, sodium #ffb347, moon #9db3ff, neon..."),
+  energy: z.number().optional(),
+  range: z.number().optional(),
+  angle: z.number().optional().describe("Spot cone angle"),
+  shadows: z.boolean().optional(),
+  size: z.number().optional().describe("Light source size in m (soft shadows)"),
+  flicker: z.number().min(0).max(1).optional().describe("Fire/candle flicker amount 0..1"),
+  fog_energy: z.number().optional().describe("How much it lights volumetric fog (light shafts)"),
+});
+const lightingSchema = z.object({
+  preset: z.enum(Object.keys(LIGHTING_PRESETS) as [string, ...string[]]).optional().describe("Starting point, overridden by the other fields"),
+  tonemap: z.enum(["linear", "reinhard", "filmic", "aces", "agx"]).optional(),
+  exposure: z.number().optional(),
+  white: z.number().optional(),
+  background_color: z.string().optional().describe("Solid background instead of sky (interiors)"),
+  sky: z.object({ top: z.string().optional(), horizon: z.string().optional(), ground: z.string().optional(), energy: z.number().optional() }).optional(),
+  sun: z.object({ enabled: z.boolean().optional(), color: z.string().optional(), energy: z.number().optional(), pitch: z.number().optional().describe("-90 = noon overhead, -10 = low sunset"), yaw: z.number().optional(), softness: z.number().optional().describe("angular size in degrees: 0.5 sharp, 3+ soft overcast"), shadows: z.boolean().optional(), shadow_distance: z.number().optional(), fog_energy: z.number().optional() }).optional(),
+  ambient: z.object({ color: z.string().optional(), energy: z.number().optional(), sky_contribution: z.number().optional() }).optional(),
+  glow: z.union([z.boolean(), z.object({ intensity: z.number().optional(), strength: z.number().optional(), bloom: z.number().optional(), threshold: z.number().optional() })]).optional(),
+  ssao: z.union([z.boolean(), z.object({ radius: z.number().optional(), intensity: z.number().optional() })]).optional(),
+  ssil: z.boolean().optional(),
+  ssr: z.boolean().optional(),
+  sdfgi: z.boolean().optional().describe("Real-time global illumination (bounce light). Costly: test with engine_profile"),
+  fog: z.union([z.boolean(), z.object({ color: z.string().optional(), density: z.number().optional(), sky_affect: z.number().optional(), height: z.number().optional(), height_density: z.number().optional() })]).optional(),
+  volumetric_fog: z.union([z.boolean(), z.object({ density: z.number().optional(), albedo: z.string().optional(), emission: z.string().optional(), anisotropy: z.number().optional(), length: z.number().optional() })]).optional(),
+  adjustments: z.object({ brightness: z.number().optional(), contrast: z.number().optional(), saturation: z.number().optional(), lut: z.string().optional().describe("res:// path to a colour-correction LUT texture") }).optional(),
+});
+const VFX_PRESETS = ["steam", "smoke", "fire", "embers", "sparks", "rain", "snow", "dust", "fireflies", "mist", "splash", "magic", "drips", "leaves"] as const;
+const vfxSchema = z.object({
+  name: z.string(),
+  preset: z.enum(VFX_PRESETS),
+  position: v3,
+  rotation: v3.optional(),
+  intensity: z.number().optional().describe("Particle amount multiplier (1 = default)"),
+  size_scale: z.number().optional(),
+  color: z.string().optional().describe("Tint"),
+  amount: z.number().int().optional(),
+  lifetime: z.number().optional(),
+  box: v3.optional().describe("Emission box half-extents"),
+  light: z.boolean().optional().describe("fire/magic add a light; false to disable"),
+  light_energy: z.number().optional(),
+});
+const shotSchema = z.object({
+  from: z.object({ position: v3, look_at: v3 }),
+  to: z.object({ position: v3, look_at: v3 }).optional().describe("End of a dolly/pan; omit for a static shot"),
+  duration: z.number().default(3),
+  fov: z.number().optional(),
+  ease: z.enum(["smooth", "linear"]).optional(),
+  caption: i18n.optional().describe("On-screen text per language"),
+  dialogue: z.string().optional().describe("Dialogue id to play during the shot"),
+  wait_dialogue: z.boolean().optional(),
+  sound: z.string().optional().describe("SFX asset name"),
+  fade_in: z.number().optional(),
+  fade_out: z.number().optional(),
+  animate: z.object({ node: z.string(), animation: z.string() }).optional(),
+});
+const cutsceneSchema = z.object({
+  id: z.string(),
+  trigger: z.enum(["start", "area", "event", "manual"]).default("manual"),
+  position: v3.optional().describe("Area trigger centre"),
+  area_radius: z.number().optional(),
+  event: z.string().optional().describe("Dialogue event name that starts it (trigger:event)"),
+  once: z.boolean().optional(),
+  letterbox: z.boolean().optional(),
+  shots: z.array(shotSchema).min(1),
+});
+const ambienceSchema = z.object({ sound: z.string(), position: v3.optional(), volume_db: z.number().optional(), unit_size: z.number().optional(), max_distance: z.number().optional() });
+const sceneName = z.string().describe("Scene name used in scene_build");
+const merge = (a: Record<string, unknown> = {}, b: Record<string, unknown> = {}): Record<string, unknown> => {
+  const o: Record<string, unknown> = { ...a };
+  for (const [k, v] of Object.entries(b)) o[k] = v && typeof v === "object" && !Array.isArray(v) && a[k] && typeof a[k] === "object" ? merge(a[k] as Record<string, unknown>, v as Record<string, unknown>) : v;
+  return o;
+};
+const upsert = <T extends Record<string, unknown>>(list: T[] | undefined, items: T[], key: string, replace: boolean): T[] => {
+  const base = replace ? [] : [...(list || [])];
+  for (const it of items) { const i = base.findIndex((x) => x[key] === it[key]); if (i >= 0) base[i] = it; else base.push(it); }
+  return base;
+};
+const engineEnum = z.enum(["godot", "unity", "unreal"]);
+
+server.registerTool(
+  "project_init",
+  {
+    title: "Initialize a Game Forge project",
+    description: "Create/update gameforge.config.json and the assets/ folders in the game project root.",
+    inputSchema: {
+      name: z.string(),
+      engine: engineEnum,
+      languages: z.array(z.string()).default(["en", "es"]),
+      engine_project_dir: z.string().default("game").describe("Engine project folder, relative to the root"),
+      providers: z.object({
+        music: z.enum(["procedural", "musicgen", "elevenlabs", "stability"]).optional(),
+        voice: z.enum(["sapi", "elevenlabs", "openai"]).optional(),
+        sfx: z.enum(["procedural", "elevenlabs"]).optional(),
+        image: z.enum(["sdxl", "openai", "stability"]).optional(),
+        model3d: z.enum(["blender", "meshy"]).optional(),
+      }).optional(),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ name, engine, languages, engine_project_dir, providers, project_dir }) => {
+    const root = projectRoot(project_dir);
+    fs.mkdirSync(root, { recursive: true });
+    const cfg = fs.existsSync(configPath(root)) ? loadConfig(root) : structuredClone(DEFAULT_CONFIG);
+    cfg.name = name;
+    cfg.engine = engine as Engine;
+    cfg.languages = languages;
+    cfg.engineProjectDir = engine_project_dir;
+    cfg.providers = { ...cfg.providers, ...(providers || {}) };
+    if (!providers?.image && !getKey("openai")) cfg.providers.image = "sdxl";
+    saveConfig(root, cfg);
+    for (const d of Object.values(ASSET_DIRS)) fs.mkdirSync(path.join(root, cfg.assetsDir, d), { recursive: true });
+    return textResult({ ok: true, config: configPath(root), cfg });
+  }),
+);
+
+server.registerTool(
+  "engine_status",
+  {
+    title: "Project & tools status",
+    description: "Show the project config, detected tools (Blender, Godot, Unity, Unreal, ffmpeg, local AI Python), API keys present, engine project state and asset counts.",
+    inputSchema: { project_dir: projectDir },
+  },
+  safe(async ({ project_dir }) => {
+    const root = projectRoot(project_dir);
+    const hasCfg = fs.existsSync(configPath(root));
+    const cfg = loadConfig(root);
+    const edir = engineDir(root, cfg);
+    return textResult({
+      root,
+      configured: hasCfg,
+      config: hasCfg ? cfg : "(none — call project_init)",
+      tools: detectTools(cfg),
+      apiKeys: Object.fromEntries(["elevenlabs", "openai", "stability", "meshy"].map((k) => [k, !!getKey(k)])),
+      keysFile: keysFile(),
+      engineProject: { dir: edir, exists: engineProjectExists(cfg.engine, edir) },
+      assets: manifestSummary(readManifest(root)),
+    });
+  }),
+);
+
+server.registerTool(
+  "engine_create_project",
+  {
+    title: "Create the engine project",
+    description: "Create a new Godot / Unity / Unreal project in the configured engine_project_dir (Unity takes a few minutes). Also installs the Game Forge runtime scripts.",
+    inputSchema: { engine: engineEnum.optional().describe("Defaults to the configured engine"), project_dir: projectDir },
+  },
+  safe(async ({ engine, project_dir }) => {
+    const root = projectRoot(project_dir);
+    const cfg = loadConfig(root);
+    if (engine && engine !== cfg.engine) { cfg.engine = engine as Engine; saveConfig(root, cfg); }
+    const dir = engineDir(root, cfg);
+    const log = await createEngineProject(root, cfg.engine, cfg.name, dir);
+    const runtime = installRuntime(root, cfg);
+    return textResult({ ok: true, engine: cfg.engine, dir, log, runtime });
+  }),
+);
+
+server.registerTool(
+  "engine_import_assets",
+  {
+    title: "Import assets into the engine",
+    description: "Copy + convert generated assets into the engine project and trigger the engine import (Godot reimport with looping music, Unreal Python import).",
+    inputSchema: {
+      types: z.array(z.enum(["music", "voice", "sfx", "image", "model", "material"])).optional(),
+      names: z.array(z.string()).optional().describe("Only these asset names"),
+      run_engine_import: z.boolean().default(true),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ types, names, run_engine_import, project_dir }) =>
+    textResult(await importAssets(projectRoot(project_dir), { types: types as AssetType[] | undefined, names, runEngineImport: run_engine_import }))),
+);
+
+server.registerTool(
+  "assets_list",
+  {
+    title: "List generated assets",
+    description: "List assets from assets/manifest.json (path, type, provider, prompt, license).",
+    inputSchema: { type: z.enum(["music", "voice", "sfx", "image", "model", "dialogue", "material"]).optional(), project_dir: projectDir },
+  },
+  safe(async ({ type, project_dir }) => {
+    const list = readManifest(projectRoot(project_dir)).filter((e) => !type || e.type === type);
+    return textResult(list.map(({ params: _p, extra, ...e }) => ({ ...e, stats: extra?.stats, seconds: extra?.seconds })));
+  }),
+);
+
+server.registerTool(
+  "engine_open",
+  {
+    title: "Open the engine editor",
+    description: "Launch the editor (Godot, Unity or Unreal) on the game project.",
+    inputSchema: { project_dir: projectDir },
+  },
+  safe(async ({ project_dir }) => {
+    const root = projectRoot(project_dir);
+    const cfg = loadConfig(root);
+    const tools = detectTools(cfg);
+    const dir = engineDir(root, cfg);
+    if (cfg.engine === "godot") spawnDetached(requireTool(tools, "godot", "Godot not found").replace(/_console\.exe$/i, ".exe"), ["--editor", "--path", dir]);
+    else if (cfg.engine === "unity") spawnDetached(requireTool(tools, "unity", "Unity not found"), ["-projectPath", dir]);
+    else spawnDetached(requireTool(tools, "unrealEditor", "Unreal not found"), [findUProject(dir) || dir]);
+    return textResult({ ok: true, launched: cfg.engine, dir });
+  }),
+);
+
+server.registerTool(
+  "engine_check",
+  {
+    title: "Validate / compile the game project",
+    description: "Godot: load the project headless and report script/parse errors. Unity: batch-mode compile and report C# errors (closes nothing, but Unity must not have the project open). Unreal: compile Blueprints via commandlet.",
+    inputSchema: { project_dir: projectDir },
+  },
+  safe(async ({ project_dir }) => {
+    const root = projectRoot(project_dir);
+    const cfg = loadConfig(root);
+    const tools = detectTools(cfg);
+    const dir = engineDir(root, cfg);
+    if (cfg.engine === "godot") {
+      const g = requireTool(tools, "godot", "Godot not found");
+      if (fs.existsSync(path.join(dir, "addons", "gameforge"))) installRuntime(root, cfg); // check the current runtime, not a stale copy
+      const r = await run(g, ["--headless", "--path", dir, "--editor", "--quit"], { timeoutMs: 300_000 });
+      // Parse every script explicitly (the editor pass does not report scripts nobody references).
+      const checker = path.join(dir, ".gameforge_check.gd");
+      fs.writeFileSync(checker, GODOT_CHECKER, "utf8");
+      const c = await run(g, ["--headless", "--path", dir, "--script", "res://.gameforge_check.gd"], { timeoutMs: 300_000 });
+      fs.rmSync(checker, { force: true });
+      fs.rmSync(checker + ".uid", { force: true });
+      const out = (r.stdout + "\n" + r.stderr + "\n" + c.stdout + "\n" + c.stderr).split(/\r?\n/);
+      const errors = [...new Set(out.filter((l) => /SCRIPT ERROR|Parse Error|ERROR:|GF_FAIL/i.test(l) && !/gameforge_check/.test(l) && !BENIGN.test(l)))];
+      const checked = /GF_CHECKED (\d+)/.exec(c.stdout)?.[1];
+      return textResult({ ok: errors.length === 0, scriptsChecked: checked ? +checked : undefined, errors: errors.slice(0, 60) });
+    }
+    if (cfg.engine === "unity") {
+      const u = requireTool(tools, "unity", "Unity not found");
+      const log = tmpFile(".log");
+      const r = await run(u, ["-batchmode", "-quit", "-nographics", "-projectPath", dir, "-logFile", log], { timeoutMs: 1_800_000 });
+      const text = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : r.stderr;
+      const errors = [...new Set(text.split(/\r?\n/).filter((l) => /error CS\d+/.test(l)))];
+      const locked = /another Unity instance is running/i.test(text);
+      return textResult({ ok: errors.length === 0 && !locked && r.code === 0, exit: r.code, errors: errors.slice(0, 60), note: locked ? "Close the Unity editor for this project first." : undefined });
+    }
+    const ue = requireTool(tools, "unreal", "Unreal not found");
+    const up = findUProject(dir);
+    if (!up) throw new Error("No .uproject found");
+    const r = await run(ue, [up, "-run=CompileAllBlueprints", "-unattended", "-nop4", "-nosplash", "-NullRHI", "-stdout"], { timeoutMs: 1_800_000 });
+    const errors = r.stdout.split(/\r?\n/).filter((l) => /Error:/i.test(l));
+    return textResult({ ok: r.code === 0 && errors.length === 0, exit: r.code, errors: errors.slice(0, 60) });
+  }),
+);
+
+server.registerTool(
+  "engine_run_godot",
+  {
+    title: "Run GDScript headless (Godot)",
+    description: "Execute a GDScript (extends SceneTree, code in _init or _initialize, call quit() at the end) inside the Godot project, headless, and return its output. Use it to test gameplay logic, dialogue flow, scene loading.",
+    inputSchema: {
+      code: z.string().describe("Full GDScript source, e.g. 'extends SceneTree\\nfunc _initialize():\\n\\tprint(\"hi\")\\n\\tquit()'"),
+      timeout_s: z.number().min(5).max(1800).default(120),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ code, timeout_s, project_dir }) => {
+    const root = projectRoot(project_dir);
+    const cfg = loadConfig(root);
+    const g = requireTool(detectTools(cfg), "godot", "Godot not found");
+    const dir = engineDir(root, cfg);
+    const f = path.join(dir, ".gameforge_tmp_test.gd");
+    fs.writeFileSync(f, code, "utf8");
+    try {
+      const r = await run(g, ["--headless", "--path", dir, "--script", "res://.gameforge_tmp_test.gd"], { timeoutMs: timeout_s * 1000 });
+      return textResult({ exit: r.code, timedOut: r.timedOut, stdout: r.stdout.slice(-8000), stderr: r.stderr.slice(-4000) });
+    } finally {
+      fs.rmSync(f, { force: true });
+      fs.rmSync(f + ".uid", { force: true });
+    }
+  }),
+);
+
+const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+const placed = {
+  position: vec3.optional().describe("[x, y, z] in meters, Y up, -Z is 'north/forward'"),
+  rotation_y: z.number().optional().describe("Degrees around Y"),
+  scale: z.union([z.number(), vec3]).optional(),
+};
+
+server.registerTool(
+  "scene_build",
+  {
+    title: "Build a playable level/scene",
+    description: `Assemble a level from generated assets for the configured engine and save it as a scene:
+sky preset + sun, ground, 3D models (assets/models/<name>) with collisions, primitives, lights, a third-person/top-down/first-person player controller (WASD, Shift, Space, right-drag camera), NPCs that show "[E] Talk" and play a dialogue with voice, background music, HUD hint.
+Coordinates: meters, Y up (Godot convention); Unity/Unreal are converted. Models face +Z unless rotated. Run engine_import_assets first so models/music/dialogue are in the engine project.
+Godot: writes res://scenes/<name>.tscn (fully working). Unity: Assets/GameForge/Scenes/<name>.unity via an editor script (needs the editor closed). Unreal: a level via editor Python (static layout only).`,
+    inputSchema: {
+      name: z.string().describe("Scene name, e.g. 'village'"),
+      environment: z.object({
+        sky: z.enum(["day", "sunset", "night", "overcast"]).default("day"),
+        fog: z.boolean().optional(),
+        fog_density: z.number().optional(),
+        sun_yaw: z.number().optional(),
+      }).optional(),
+      ground: z.object({ size: z.number().default(60), color: z.string().default("#6f9a4f"), material: z.string().optional().describe("PBR material from material_create (assets/materials/<name>) instead of a flat colour"), uv_scale: z.number().optional() }).nullable().optional().describe("null = no ground"),
+      music: z.string().optional().describe("Music asset name (assets/music/<name>), loops"),
+      music_volume_db: z.number().optional(),
+      language: z.string().optional().describe("Dialogue language (default: OS locale)"),
+      player: z.object({
+        ...placed,
+        model: z.string().optional().describe("Character model for the player (make one with model_human). Required unless allow_placeholder is true"),
+        allow_placeholder: z.boolean().optional().describe("Greybox only: accept the capsule stand-in body. Never for a deliverable"),
+        camera: z.enum(["third_person", "top_down", "first_person"]).default("third_person"),
+        camera_distance: z.number().optional(),
+        speed: z.number().optional(),
+      }).nullable().optional(),
+      camera: z.object({ position: vec3, look_at: vec3 }).optional().describe("Static camera when there is no player"),
+      objects: z.array(z.object({
+        ...placed,
+        name: z.string().optional(),
+        model: z.string().optional().describe("Model asset name or res:// path"),
+        group: z.string().optional().describe("Tag set by scene_scatter so a scattered group can be replaced"),
+        rotation: vec3.optional().describe("Full rotation in degrees [x,y,z] (overrides rotation_y)"),
+        primitive: z.enum(["box", "cylinder", "sphere"]).optional(),
+        size: vec3.optional().describe("Primitive size [x, y, z] (sphere/cylinder use x as diameter)"),
+        color: z.string().optional(),
+        material: z.string().optional().describe("Override every surface with a material_create material"),
+        uv_scale: z.number().optional(),
+        collision: z.union([z.boolean(), z.literal("box")]).default(true).describe("true = exact mesh collision, 'box' = cheap bounding box (props, scattered items), false = none"),
+      })).default([]),
+      npcs: z.array(z.object({
+        ...placed,
+        name: z.string().optional(),
+        model: z.string(),
+        dialogue: z.string().describe("Dialogue id played when the player presses E"),
+        display_name: z.string().optional().describe("Label shown over the NPC, e.g. 'Marta'"),
+        interact_radius: z.number().optional(),
+        idle_animation: z.string().optional().describe("Animation while waiting, e.g. idle, lean_counter, wipe, cross_arms, sit (add with model_animate)"),
+        talk_animation: z.string().optional(),
+      })).default([]),
+      lights: z.array(lightSchema).default([]),
+      lighting: lightingSchema.optional().describe("Mood/post-processing: see scene_lighting"),
+      vfx: z.array(vfxSchema).optional().describe("Particle effects: see vfx_create"),
+      cutscenes: z.array(cutsceneSchema).optional().describe("Camera sequences: see cutscene_build"),
+      ambience: z.array(ambienceSchema).optional().describe("Looping ambience beds (global) or positional emitters (with position) on the Ambience bus"),
+      hud_hint: z.string().optional().describe("Text shown top-left, e.g. controls"),
+      main: z.boolean().default(true).describe("Make it the scene that runs on Play"),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ project_dir, ...spec }) => {
+    const pl = spec.player as { model?: string; allow_placeholder?: boolean } | null | undefined;
+    if (pl && !pl.model && !pl.allow_placeholder) throw new Error("The player needs a character model: create one with model_human (gameforge-3d), import it with engine_import_assets and pass player.model. Primitive stand-in bodies are not acceptable in a deliverable (set allow_placeholder:true only for a throwaway greybox).");
+    const { images, ...r } = await buildScene(projectRoot(project_dir), spec as SceneSpec) as Record<string, unknown> & { images?: string[] };
+    return textResult(r, images || []);
+  }),
+);
+
+server.registerTool(
+  "engine_playtest",
+  {
+    title: "Playtest the game (Godot) with screenshots",
+    description: `Run the game in a real window, replay inputs and return screenshots you can inspect, plus probe values. Steps (in order):
+{"wait": frames} · {"hold": "W", "frames": 60} (key names: W, A, S, D, E, Space, Shift, Up...) · {"tap": "E"} · {"walk_to": "Marta"} (node name; or [x,y,z]) · {"choose": 1} (dialogue choice number) · {"set": {"gold": 25}} (game variables for dialogue conditions) · {"screenshot": "name"} · {"probe": "dialogue_text()"} (expression; helpers: player(), dialogue_box(), dialogue_text(), node("Name")).
+Example: walk to the shopkeeper, press E, screenshot, choose option 1, screenshot.`,
+    inputSchema: {
+      scene: z.string().optional().describe("res://scenes/x.tscn (default: main scene)"),
+      steps: z.array(z.record(z.string(), z.any())).min(1),
+      resolution: z.string().default("1280x720"),
+      timeout_s: z.number().min(10).max(900).default(180),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ scene, steps, resolution, timeout_s, project_dir }) => {
+    const r = await playtestGodot(projectRoot(project_dir), { scene, steps, resolution, timeoutS: timeout_s });
+    return textResult(r.report, r.screenshots.slice(0, 6));
+  }),
+);
+
+server.registerTool(
+  "scene_lighting",
+  {
+    title: "Light a scene (mood, post-processing, practical lights)",
+    description: `Lighting artist tool: set the scene's mood and rebuild it, returning a screenshot to judge.
+Presets: ${Object.keys(LIGHTING_PRESETS).join(", ")}; every field overrides the preset (tonemap, exposure, sky colours, sun colour/angle/softness, ambient, glow/bloom, SSAO, SSIL, SDFGI bounce light, distance and volumetric fog, contrast/saturation, LUT).
+lights adds or replaces practical lights by name (lamps, candles with flicker, neon, windows, light shafts with fog_energy).
+Rules of thumb: one dominant key light and a contrasting fill; warm practicals against a cool ambient at night; keep faces readable; check the image for blown highlights (pure white areas) and crushed blacks.
+Godot: full. Unreal: sun, fog, exposure, contrast/saturation, bloom. Unity: not applied yet.`,
+    inputSchema: {
+      scene: sceneName,
+      lighting: lightingSchema.default({}),
+      lights: z.array(lightSchema).optional().describe("Upsert practical lights by name"),
+      remove_lights: z.array(z.string()).optional(),
+      replace: z.boolean().default(false).describe("true = discard the previous lighting settings instead of merging"),
+      screenshot: z.boolean().default(true),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ scene, lighting, lights, remove_lights, replace, screenshot, project_dir }) => {
+    const root = projectRoot(project_dir);
+    const { preset, ...over } = lighting as Record<string, unknown> & { preset?: string };
+    const r = await patchScene(root, scene, (s) => {
+      const base = replace ? {} : (s.lighting || {});
+      s.lighting = merge(merge(base, preset ? LIGHTING_PRESETS[preset] : {}), over);
+      let ls = (s.lights || []).map((l, i) => ({ name: `Light${i + 1}`, ...l }));
+      if (remove_lights?.length) ls = ls.filter((l) => !remove_lights.includes(l.name as string));
+      if (lights?.length) ls = upsert(ls as Record<string, unknown>[], lights.map((l, i) => ({ name: l.name || `Light${ls.length + i + 1}`, ...l })), "name", false) as typeof ls;
+      s.lights = ls as typeof s.lights;
+    }, { screenshot });
+    const { images, ...rest } = r;
+    return textResult({ ...rest, lighting: loadSpec(root, scene).lighting }, images);
+  }),
+);
+
+server.registerTool(
+  "scene_scatter",
+  {
+    title: "Scatter set dressing in a scene",
+    description: `Environment artist tool: place many instances of one or more models (trees, rocks, crates, bottles, lamp posts, grass clumps...) in an area of a scene with minimum spacing, random rotation and scale, keeping clear of NPCs, the player, existing objects and avoid zones. Deterministic (seed). Re-running with the same group replaces that group. Scattered items get cheap box collisions (collision:false for grass/debris). Rebuilds the scene and returns a screenshot.`,
+    inputSchema: {
+      scene: sceneName,
+      group: z.string().describe("Group tag, e.g. 'pines' (replaced on re-run)"),
+      models: z.array(z.string()).min(1).describe("Model asset names; mixed at random"),
+      count: z.number().int().min(1).max(2000),
+      center: v3.optional(),
+      size: z.tuple([z.number(), z.number()]).optional().describe("Rectangle [x, z] in m (default 20x20)"),
+      radius: z.number().optional().describe("Circle instead of rectangle"),
+      min_spacing: z.number().default(1.5),
+      scale: z.tuple([z.number(), z.number()]).optional().describe("Random uniform scale range (default 0.85-1.15)"),
+      rotate: z.boolean().default(true),
+      avoid: z.array(z.object({ center: v3, radius: z.number() })).optional().describe("Paths, doors and plazas to keep clear"),
+      keep_clear_of_spec: z.number().default(1.8).describe("Clearance around existing objects, NPCs and the player"),
+      collision: z.union([z.literal("box"), z.literal("mesh"), z.literal(false)]).default("box"),
+      seed: z.number().int().default(1),
+      remove: z.boolean().default(false).describe("Delete the group instead"),
+      screenshot: z.boolean().default(true),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ scene, remove, screenshot, project_dir, ...o }) => {
+    let res: Record<string, unknown> = {};
+    const r = await patchScene(projectRoot(project_dir), scene, (s) => {
+      if (remove) { s.objects = (s.objects || []).filter((x) => (x as Record<string, unknown>).group !== o.group); res = { removed: o.group }; }
+      else res = scatterObjects(s, o as Parameters<typeof scatterObjects>[1]);
+    }, { screenshot });
+    const { images, ...rest } = r;
+    return textResult({ ...res, ...rest, tip: (res.placed as number) < o.count ? "Fewer placed than requested: the area is too crowded for min_spacing; enlarge it or lower spacing." : undefined }, images);
+  }),
+);
+
+server.registerTool(
+  "vfx_create",
+  {
+    title: "Add particle effects to a scene",
+    description: `VFX artist tool: add or replace (by name) particle effects in a scene and rebuild it. Presets: ${VFX_PRESETS.join(", ")} (fire and magic also add a flickering light). Tune intensity, size_scale, color, lifetime and the emission box; rain/snow/leaves/dust/fireflies/mist cover an area around their position. Use steam on kettles and pots, embers over fires, dust motes in sunbeams, drips under gutters. Godot only for now.`,
+    inputSchema: {
+      scene: sceneName,
+      effects: z.array(vfxSchema).default([]),
+      remove: z.array(z.string()).optional(),
+      screenshot: z.boolean().default(true),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ scene, effects, remove, screenshot, project_dir }) => {
+    const r = await patchScene(projectRoot(project_dir), scene, (s) => {
+      let v = upsert(s.vfx as Record<string, unknown>[] | undefined, effects as Record<string, unknown>[], "name", false);
+      if (remove?.length) v = v.filter((x) => !remove.includes(x.name as string));
+      s.vfx = v;
+    }, { screenshot, steps: [{ wait: 90 }, { screenshot: `${scene}_vfx` }] });
+    const { images, ...rest } = r;
+    return textResult(rest, images);
+  }),
+);
+
+server.registerTool(
+  "cutscene_build",
+  {
+    title: "Build a cutscene (camera shots, captions, dialogue)",
+    description: `Cinematographer tool: add or replace (by id) a cutscene in a scene. A cutscene is a list of shots: camera from -> to (dolly, pan, crane), duration, field of view, captions per language, a dialogue to play, a sound, fades and an animation on a character. Triggers: start (on level load: intros), area (player enters a radius), event (a dialogue event), manual. Player control is frozen while it plays; Esc skips. Letterbox bars by default. The tool rebuilds the scene and plays the cutscene in a playtest, returning frames from it.
+Shot grammar: establish (wide, high) -> approach (slow dolly) -> close-up on the speaker at eye height (fov 30-40); 2-5 s per shot; no camera inside walls.`,
+    inputSchema: {
+      scene: sceneName,
+      cutscene: cutsceneSchema,
+      remove: z.boolean().default(false),
+      preview: z.boolean().default(true).describe("Play it and capture frames"),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ scene, cutscene, remove, preview, project_dir }) => {
+    const root = projectRoot(project_dir);
+    const total = cutscene.shots.reduce((a, s) => a + (s.duration || 3), 0);
+    const steps: Record<string, unknown>[] = [{ wait: 20 }, { cutscene: cutscene.id, after: 20 }];
+    let t = 0;
+    cutscene.shots.forEach((s, i) => { steps.push({ wait: Math.max(1, Math.round(((s.duration || 3) * 0.5) * 60)) }, { screenshot: `${cutscene.id}_shot${i + 1}` }); steps.push({ wait: Math.max(1, Math.round(((s.duration || 3) * 0.5) * 60)) }); t += s.duration || 3; });
+    const r = await patchScene(root, scene, (s) => {
+      s.cutscenes = remove ? (s.cutscenes || []).filter((c) => c.id !== cutscene.id) : upsert(s.cutscenes as Record<string, unknown>[] | undefined, [cutscene as unknown as Record<string, unknown>], "id", false);
+    }, { screenshot: preview && !remove, steps });
+    const { images, ...rest } = r;
+    return textResult({ ...rest, duration_s: total }, images);
+  }),
+);
+
+server.registerTool(
+  "ui_build",
+  {
+    title: "Build the game UI (menus, settings, pause, HUD)",
+    description: `UI designer tool (Godot): write res://ui/ui.json and generate playable screens that share one theme.
+Screens: any name; main_menu becomes the scene that runs first; pause opens with Esc during play; settings (or settings:true on a screen) shows volume sliders per bus (master, music, effects, voices, ambience), language, text size, subtitles and fullscreen, saved to user://settings.cfg.
+Button actions: start (new game -> start_scene), continue (load save; hidden when there is none), save, resume, main_menu, quit, back, screen:<name>.
+hud: labels bound to game variables, e.g. {"text": {"en": "Coins: {gold}", "es": "Monedas: {gold}"}, "corner": "top_right", "visible_if": "has_map"}.
+font: a Google Fonts family (OFL, downloaded with its licence), chosen from the art bible. colors: text, title, accent, panel (#rrggbbaa), button. background: an image from image_generate (key art) per screen.
+Every string needs all project languages. Returns a screenshot of each screen.`,
+    inputSchema: {
+      screens: z.record(z.string(), z.object({
+        title: i18n.optional(), subtitle: i18n.optional(), title_size: z.number().optional(),
+        background: z.string().optional().describe("Image path (project-relative) or res:// path"),
+        dim: z.string().optional().describe("Overlay colour #rrggbbaa over the background"),
+        layout: z.enum(["center", "left"]).optional(),
+        settings: z.boolean().optional(),
+        buttons: z.array(z.object({ label: i18n, action: z.string() })).optional(),
+      }).passthrough()),
+      hud: z.array(z.object({ text: i18n, corner: z.enum(["top_left", "top_right", "bottom_left", "bottom_right", "top", "bottom"]).optional(), size: z.number().optional(), visible_if: z.string().optional() })).optional(),
+      font: z.string().optional(),
+      font_size: z.number().optional(),
+      colors: z.record(z.string(), z.string()).optional(),
+      corner_radius: z.number().optional(),
+      start_scene: z.string().optional().describe("res://scenes/<level>.tscn started by 'start' (default: the current main scene)"),
+      languages: z.array(z.string()).optional(),
+      settings_labels: z.record(z.string(), i18n).optional(),
+      make_main: z.boolean().default(true),
+      screenshot: z.boolean().default(true),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ make_main, screenshot, project_dir, ...ui }) => {
+    const { images, ...r } = await buildUi(projectRoot(project_dir), ui as never, { make_main, screenshot });
+    return textResult(r, images);
+  }),
+);
+
+server.registerTool(
+  "engine_profile",
+  {
+    title: "Profile a scene (FPS, draw calls, memory)",
+    description: "Technical artist tool (Godot): run the scene in a real window, optionally walk the player through it, and measure average and worst frame time, FPS, draw calls, primitives (triangles), objects, video/texture memory and node count. Budgets for a quality indie game on a mid-range PC at 1080p: 60 FPS (16.6 ms avg, worst under 33 ms), under 2000 draw calls, under 2 M primitives on screen, texture memory under 1.5 GB. If over budget: model_optimize (decimate, LODs), fewer lights with shadows, box collisions for props, smaller textures, disable SDFGI/SSIL.",
+    inputSchema: {
+      scene: z.string().optional().describe("res://scenes/x.tscn (default: main scene)"),
+      frames: z.number().int().min(30).max(3000).default(300),
+      walk: z.array(z.union([z.string(), v3])).optional().describe("Points or node names to walk through, profiling at each"),
+      resolution: z.string().default("1920x1080"),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ scene, frames, walk, resolution, project_dir }) => {
+    const steps: Record<string, unknown>[] = [{ wait: 60 }, { profile: frames }, { screenshot: "profile_start" }];
+    for (const [i, w] of (walk || []).entries()) steps.push({ walk_to: w, max_frames: 900 }, { profile: Math.max(60, Math.round(frames / 2)) }, { screenshot: `profile_${i + 1}` });
+    const r = await playtestGodot(projectRoot(project_dir), { scene, steps, resolution, timeoutS: 600 });
+    const prof = (r.report.profile as Record<string, number>[]) || [];
+    const worst = prof.reduce((a, p) => (typeof p === "object" && p.avg_ms > (a?.avg_ms ?? -1) ? p : a), undefined as Record<string, number> | undefined);
+    const over: string[] = [];
+    if (worst) {
+      if (worst.avg_ms > 16.7) over.push(`avg frame ${worst.avg_ms} ms (> 16.7 ms = under 60 FPS)`);
+      if (worst.worst_ms > 33.4) over.push(`frame spikes up to ${worst.worst_ms} ms (hitches)`);
+      if (worst.draw_calls > 2000) over.push(`${worst.draw_calls} draw calls (> 2000)`);
+      if (worst.primitives > 2_000_000) over.push(`${worst.primitives} primitives (> 2 M)`);
+      if (worst.texture_mem_mb > 1536) over.push(`${worst.texture_mem_mb} MB textures (> 1.5 GB)`);
+    }
+    return textResult({ ok: r.report.ok, samples: prof, within_budget: over.length === 0, over_budget: over, errors: r.report.errors, note: "Measured on this PC with vsync possibly capping FPS; compare scenes against each other and against the budget." }, r.screenshots.slice(0, 4));
+  }),
+);
+
+server.registerTool(
+  "engine_export",
+  {
+    title: "Export a playable build",
+    description: "Build engineer tool: export a standalone build of the game into build/<platform>. Godot: writes export_presets.cfg (dialogue/UI JSON included, PCK embedded), exports a release .exe and smoke-runs it headless to catch missing resources or script errors in the shipped build. Needs Godot's export templates (installed once from the editor). Unity: BuildPipeline via an editor script (Windows 64-bit, editor closed). Unreal: RunUAT BuildCookRun (Shipping, pak) - slow, first run compiles shaders.",
+    inputSchema: {
+      platform: z.enum(["windows", "linux"]).default("windows"),
+      smoke_run: z.boolean().default(true),
+      out_dir: z.string().optional().describe("Default build/<platform> under the project root"),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ platform, smoke_run, out_dir, project_dir }) => textResult(await exportGame(projectRoot(project_dir), { platform, smoke_run, out_dir }))),
+);
+
+server.registerTool(
+  "quality_audit",
+  {
+    title: "Quality gate (anti AI-slop)",
+    description: `Scan the whole project for objective quality problems and return findings with file:line:
+errors: emojis anywhere (docs, dialogue, UI, code), primitive or capsule stand-ins used as characters (scene specs, Godot scenes, model_character assets), placeholder text in player-facing strings (TODO, lorem ipsum...), missing translations, invalid dialogue JSON, manifest entries whose file is missing;
+warnings: cliché AI names (Elara, Kael, Lyra...) and phrases ("in a world where", "tapestry", "embark", "en un mundo donde"...), walls of text, greybox/empty scenes, assets not cleared for commercial use.
+Run it after every production phase and before calling anything done; fix every error.`,
+    inputSchema: { max_findings: z.number().int().min(10).max(1000).default(200), project_dir: projectDir },
+  },
+  safe(async ({ max_findings, project_dir }) => {
+    const r = auditProject(projectRoot(project_dir));
+    const sorted = [...r.findings].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
+    return textResult({ passed: r.summary.errors === 0, summary: r.summary, checked: r.checked, findings: sorted.slice(0, max_findings), truncated: sorted.length > max_findings ? sorted.length - max_findings : 0 });
+  }),
+);
+
+server.registerTool(
+  "studio_status",
+  {
+    title: "Studio pipeline status",
+    description: "Where the game is in the studio pipeline (research, concept, design, narrative, art, storyboard, audio, levels, production, build, QA, release): which deliverables exist in docs/, asset-list progress (checkbox lines in docs/10_asset_list.md), generated assets by type, and the next phase with the agent that owns it. Use it to resume work in a new session.",
+    inputSchema: { project_dir: projectDir },
+  },
+  safe(async ({ project_dir }) => textResult(studioStatus(projectRoot(project_dir)))),
+);
+
+await start(server);

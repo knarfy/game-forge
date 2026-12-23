@@ -1,0 +1,10 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+const P = process.argv[2]; const mk = async (s) => { const c = new Client({ name: "r", version: "1" }); await c.connect(new StdioClientTransport({ command: process.execPath, args: [`dist/servers/${s}.mjs`], env: { ...process.env, GAMEFORGE_PROJECT: P } })); return c; };
+const a = await mk("audio"), b = await mk("audio"), c = await mk("audio");
+const jobs = [];
+for (let i = 0; i < 10; i++) for (const [k, cl] of [["a", a], ["b", b], ["c", c]]) jobs.push(cl.callTool({ name: "sfx_generate", arguments: { name: `s_${k}_${i}`, preset: "blip" } }));
+await Promise.all(jobs);
+const m = JSON.parse((await import("node:fs")).readFileSync(P + "/assets/manifest.json", "utf8"));
+console.log("expected 30 entries, manifest has", m.assets.length);
+for (const x of [a, b, c]) await x.close();

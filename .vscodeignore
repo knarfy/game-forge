@@ -1,0 +1,14 @@
+src/**
+test/**
+scripts/**
+plugin/**
+.claude-plugin/**
+python/**
+skills/**
+node_modules/**
+tsconfig.json
+.vscode/**
+**/*.map
+**/__pycache__/**
+agents/**
+commands/**

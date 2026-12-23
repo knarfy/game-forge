@@ -1,0 +1,7 @@
+{
+  "name": "game-forge",
+  "version": "0.5.0",
+  "description": "AI game studio: music, voices, SFX, concept art, rigged 3D characters/buildings/vehicles (Blender), bilingual voiced dialogue, and Godot/Unity/Unreal integration.",
+  "author": { "name": "Game Forge" },
+  "keywords": ["gamedev", "godot", "unity", "unreal", "blender", "music", "tts"]
+}

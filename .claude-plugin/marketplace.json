@@ -1,0 +1,7 @@
+{
+  "name": "game-forge-marketplace",
+  "owner": { "name": "Game Forge" },
+  "plugins": [
+    { "name": "game-forge", "source": "./plugin", "description": "AI game studio for Godot, Unity and Unreal" }
+  ]
+}

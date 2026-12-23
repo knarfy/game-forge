@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "gameforge-engine": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/servers/engine.mjs"] },
+    "gameforge-audio": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/servers/audio.mjs"] },
+    "gameforge-3d": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/servers/model3d.mjs"] },
+    "gameforge-image": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/servers/image.mjs"] },
+    "gameforge-dialogue": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/servers/dialogue.mjs"] }
+  }
+}
