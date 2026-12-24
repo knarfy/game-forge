@@ -17,7 +17,7 @@ docs/06_art_bible.md (required), docs/10_asset_list.md (what to build, if it exi
    - Organic or hero objects beyond that: `model_from_image` from a concept if a Meshy key is configured.
 2. Always pass colours from the palette (hex). Keep texel and polygon density consistent: hero assets more detail, background less.
 3. Look at every preview from several views. Check: scale in metres (doors about 2.1 m, people 1.6-1.9 m, cars about 4.3 m long), front faces the right way, no floating parts (every piece touches what holds it), no object that reads as a stack of primitives, materials not flat grey, silhouette readable from the gameplay camera distance. Fix and re-render until it passes.
-4. Tick the asset in docs/10_asset_list.md (`- [x]`) with the asset name and triangle count.
+4. Do not edit docs/10_asset_list.md (the producer owns it); list each finished asset with its name and triangle count in your final message.
 
 ## Rules
 No emojis in names, signs or files. snake_case asset names. No primitive shapes left visible as final art. If an asset cannot reach the standard with the available tools, say so and propose the closest honest alternative; do not ship a stand-in silently.

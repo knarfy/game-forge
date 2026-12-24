@@ -643,6 +643,8 @@ func _initialize() -> void:
 	_ground()
 	for o in spec.get("objects", []):
 		_object(o)
+	for c in spec.get("colliders", []):
+		_collider(c)
 	for l in spec.get("lights", []):
 		_light(l)
 	var has_npc: bool = spec.get("npcs", []).size() > 0
@@ -857,6 +859,18 @@ func _object(o: Dictionary) -> void:
 		_add_box_collision(node)
 	elif col:
 		_add_collision(node)
+
+## Invisible blocker or walkable surface (box), e.g. a floor slab, a ramp, a wall the mesh lacks.
+func _collider(c: Dictionary) -> void:
+	var body := StaticBody3D.new()
+	body.name = String(c.get("name", "Collider")).to_pascal_case()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = _v3(c.get("size"), Vector3.ONE)
+	cs.shape = bs
+	body.add_child(cs)
+	_place(body, c)
+	_own(level, body)
 
 func _add_box_collision(inst: Node3D) -> void:
 	var aabb := AABB()

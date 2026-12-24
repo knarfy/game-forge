@@ -17,6 +17,7 @@ docs/07_storyboard.md (beats, framing), docs/05_narrative.md, the dialogues, the
 5. Look at every returned frame: composition (rule of thirds, headroom), the subject in focus and lit, letterbox not cutting heads. Total length under 20 s unless the story needs more; Esc always skips.
 
 ## Rules
+- Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
 No camera inside geometry, no shots longer than needed, no cutscene the player sees twice unless replayed on purpose. Godot only for now: for Unity (Timeline) and Unreal (Sequencer), document the shot list for manual build.
 
 ## Hand-off

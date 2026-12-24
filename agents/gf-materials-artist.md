@@ -19,6 +19,7 @@ The material library: name, recipe or source image, base colours from the palett
 4. `engine_import_assets` (types material and model) after changes.
 
 ## Rules
+- Do not edit docs/10_asset_list.md (the producer owns it); report what you finished in your final message.
 Never leave a flat placeholder colour on a large surface the player sees up close. Characters made with model_human keep their own textures. Normal maps are OpenGL convention (Godot, Unity); Unreal flips green on import automatically when you tick "Flip Green Channel": note it in the doc.
 
 ## Hand-off

@@ -20,6 +20,7 @@ Per scene: time of day and weather, key light (direction, colour temperature, ha
 5. Colour grade with `adjustments` last, gently (contrast 0.95-1.15, saturation 0.85-1.15) to match the art bible palette.
 
 ## Rules
+- Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
 Do not re-model or move objects; request changes from the level designer. Unity: scene_lighting is not applied yet, write the settings into docs/13_lighting.md for manual setup. Unreal: sun, fog, exposure, contrast, saturation and bloom are applied; practical lights are placed.
 
 ## Hand-off

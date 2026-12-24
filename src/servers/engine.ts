@@ -119,6 +119,7 @@ const cutsceneSchema = z.object({
 });
 const ambienceSchema = z.object({ sound: z.string(), position: v3.optional(), volume_db: z.number().optional(), unit_size: z.number().optional(), max_distance: z.number().optional() });
 const sceneName = z.string().describe("Scene name used in scene_build");
+const colliderSchema = z.object({ name: z.string(), position: v3, size: v3.describe("Box size [x, y, z] in meters"), rotation_y: z.number().optional() });
 const merge = (a: Record<string, unknown> = {}, b: Record<string, unknown> = {}): Record<string, unknown> => {
   const o: Record<string, unknown> = { ...a };
   for (const [k, v] of Object.entries(b)) o[k] = v && typeof v === "object" && !Array.isArray(v) && a[k] && typeof a[k] === "object" ? merge(a[k] as Record<string, unknown>, v as Record<string, unknown>) : v;
@@ -390,6 +391,7 @@ Godot: writes res://scenes/<name>.tscn (fully working). Unity: Assets/GameForge/
         idle_animation: z.string().optional().describe("Animation while waiting, e.g. idle, lean_counter, wipe, cross_arms, sit (add with model_animate)"),
         talk_animation: z.string().optional(),
       })).default([]),
+      colliders: z.array(colliderSchema).optional().describe("Invisible box colliders: extra walkable floors, ramps, blockers the meshes lack"),
       lights: z.array(lightSchema).default([]),
       lighting: lightingSchema.optional().describe("Mood/post-processing: see scene_lighting"),
       vfx: z.array(vfxSchema).optional().describe("Particle effects: see vfx_create"),
@@ -397,14 +399,94 @@ Godot: writes res://scenes/<name>.tscn (fully working). Unity: Assets/GameForge/
       ambience: z.array(ambienceSchema).optional().describe("Looping ambience beds (global) or positional emitters (with position) on the Ambience bus"),
       hud_hint: z.string().optional().describe("Text shown top-left, e.g. controls"),
       main: z.boolean().default(true).describe("Make it the scene that runs on Play"),
+      overwrite_manual_edits: z.boolean().default(false).describe("Rebuild even if the generated .tscn was edited by hand (those edits are lost)"),
       project_dir: projectDir,
     },
   },
-  safe(async ({ project_dir, ...spec }) => {
+  safe(async ({ project_dir, overwrite_manual_edits, ...spec }) => {
     const pl = spec.player as { model?: string; allow_placeholder?: boolean } | null | undefined;
     if (pl && !pl.model && !pl.allow_placeholder) throw new Error("The player needs a character model: create one with model_human (gameforge-3d), import it with engine_import_assets and pass player.model. Primitive stand-in bodies are not acceptable in a deliverable (set allow_placeholder:true only for a throwaway greybox).");
-    const { images, ...r } = await buildScene(projectRoot(project_dir), spec as SceneSpec) as Record<string, unknown> & { images?: string[] };
+    const { images, ...r } = await buildScene(projectRoot(project_dir), spec as SceneSpec, { overwriteManualEdits: overwrite_manual_edits }) as Record<string, unknown> & { images?: string[] };
     return textResult(r, images || []);
+  }),
+);
+
+server.registerTool(
+  "scene_edit",
+  {
+    title: "Edit a built scene through its spec",
+    description: `Change a scene made by scene_build without resending the whole spec, then rebuild it (Godot: with a screenshot).
+Generated scenes are rebuilt by every scene tool (scene_lighting, scene_scatter, vfx_create, cutscene_build...), so NEVER hand-edit the .tscn/.unity file: those edits would be lost, and scene tools refuse to rebuild over them. Put every change here instead.
+- objects / npcs: upsert by name; the fields you pass are merged into the existing entry (e.g. {"name":"office","position":[-9,0,-21]} only moves it). Give every object a name so it can be edited later.
+- remove_objects / remove_npcs: names, or "group:<tag>" to drop a scattered group.
+- colliders: invisible boxes (upsert by name) for walkable floors, ramps and blockers the meshes lack; remove_colliders by name.
+- player / camera / environment / ground: merged; null removes. music, music_volume_db, hud_hint, language: replaced.
+- show: return the current spec (objects, npcs, colliders, player) without changing anything.`,
+    inputSchema: {
+      scene: sceneName,
+      show: z.boolean().default(false),
+      objects: z.array(z.record(z.string(), z.unknown())).optional().describe("Objects to add or change, matched by name (same fields as scene_build objects)"),
+      remove_objects: z.array(z.string()).optional(),
+      npcs: z.array(z.record(z.string(), z.unknown())).optional().describe("NPCs to add or change, matched by name"),
+      remove_npcs: z.array(z.string()).optional(),
+      colliders: z.array(colliderSchema).optional(),
+      remove_colliders: z.array(z.string()).optional(),
+      player: z.record(z.string(), z.unknown()).nullable().optional(),
+      camera: z.object({ position: vec3, look_at: vec3 }).nullable().optional(),
+      environment: z.record(z.string(), z.unknown()).optional(),
+      ground: z.record(z.string(), z.unknown()).nullable().optional(),
+      music: z.string().optional(),
+      music_volume_db: z.number().optional(),
+      hud_hint: z.string().optional(),
+      language: z.string().optional(),
+      rebuild: z.boolean().default(true),
+      screenshot: z.boolean().default(true),
+      steps: z.array(z.record(z.string(), z.unknown())).optional().describe("engine_playtest steps for the check (default: wait, screenshot from the player)"),
+      overwrite_manual_edits: z.boolean().default(false).describe("Rebuild over hand edits to the generated scene once you have moved them into the spec"),
+      project_dir: projectDir,
+    },
+  },
+  safe(async (a) => {
+    const root = projectRoot(a.project_dir);
+    if (a.show) {
+      const s = loadSpec(root, a.scene) as SceneSpec & Record<string, unknown>;
+      return textResult({ scene: a.scene, player: s.player, camera: s.camera, environment: s.environment, ground: s.ground, music: s.music,
+        objects: (s.objects || []).map((o) => ({ name: o.name, model: o.model || o.primitive, group: o.group, position: o.position, rotation_y: o.rotation_y, collision: o.collision })),
+        npcs: (s.npcs || []).map((n) => ({ name: n.name, model: n.model, dialogue: n.dialogue, position: n.position })),
+        colliders: s.colliders || [], lights: (s.lights || []).map((l) => l.name), unnamed_objects: (s.objects || []).filter((o) => !o.name).length });
+    }
+    type Item = Record<string, unknown>;
+    const mergeByName = (list: Item[] = [], items: Item[] = [], what: string): Item[] => {
+      const out = [...list];
+      for (const it of items) {
+        if (!it.name) throw new Error(`Every ${what} passed to scene_edit needs a name`);
+        const i = out.findIndex((x) => x.name === it.name);
+        if (i >= 0) out[i] = { ...out[i], ...it };
+        else if (what === "object" && !it.model && !it.primitive) throw new Error(`"${it.name}" is not in the scene; a new object needs a model (or primitive). Use show:true to list names.`);
+        else if (what === "npc" && (!it.model || !it.dialogue)) throw new Error(`"${it.name}" is not in the scene; a new NPC needs model and dialogue.`);
+        else out.push(it);
+      }
+      return out;
+    };
+    const drop = (list: Item[] = [], names: string[] = []) => {
+      const missing = names.filter((n) => !list.some((x) => (n.startsWith("group:") ? x.group === n.slice(6) : x.name === n)));
+      if (missing.length) throw new Error(`Not in the scene: ${missing.join(", ")}. Use show:true to list names.`);
+      return list.filter((x) => !names.some((n) => (n.startsWith("group:") ? x.group === n.slice(6) : x.name === n)));
+    };
+    const r = await patchScene(root, a.scene, (s) => {
+      const S = s as unknown as Record<string, unknown>;
+      S.objects = mergeByName(drop(S.objects as Item[], a.remove_objects), a.objects, "object");
+      S.npcs = mergeByName(drop(S.npcs as Item[], a.remove_npcs), a.npcs, "npc");
+      S.colliders = mergeByName(drop(S.colliders as Item[], a.remove_colliders), a.colliders as Item[], "collider");
+      for (const k of ["player", "environment", "ground", "camera"] as const) {
+        const v = a[k];
+        if (v === null) delete S[k];
+        else if (v !== undefined) S[k] = merge((S[k] as Item) || {}, v as Item);
+      }
+      for (const k of ["music", "music_volume_db", "hud_hint", "language"] as const) if (a[k] !== undefined) S[k] = a[k];
+    }, { rebuild: a.rebuild, screenshot: a.screenshot, steps: a.steps, overwriteManualEdits: a.overwrite_manual_edits });
+    const { images, ...rest } = r;
+    return textResult(rest, images);
   }),
 );
 

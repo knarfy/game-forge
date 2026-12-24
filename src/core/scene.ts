@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import crypto from "node:crypto";
 import path from "node:path";
 import { loadConfig, type GameForgeConfig } from "./project.js";
 import { detectTools, requireTool, run } from "./system.js";
@@ -18,6 +19,7 @@ export interface SceneSpec {
   camera?: { position: V3; look_at: V3 };
   objects?: (Placed & { name?: string; group?: string; model?: string; primitive?: string; size?: V3; color?: string; material?: string; uv_scale?: number; collision?: boolean | "box" })[];
   npcs?: (Placed & { name?: string; model: string; dialogue: string; display_name?: string; interact_radius?: number; idle_animation?: string; talk_animation?: string })[];
+  colliders?: (Placed & { name?: string; size: V3 })[];
   lights?: { name?: string; type?: string; position: V3; rotation?: V3; color?: string; energy?: number; range?: number; angle?: number; shadows?: boolean; size?: number; flicker?: number; fog_energy?: number }[];
   hud_hint?: string;
   main?: boolean;
@@ -66,18 +68,48 @@ function preflight(cfg: GameForgeConfig, edir: string, spec: SceneSpec): string[
   return warn;
 }
 
-export async function buildScene(root: string, spec: SceneSpec): Promise<Record<string, unknown>> {
+const sha1 = (f: string) => crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex");
+const builtHashFile = (root: string, name: string) => path.join(root, ".gameforge", "scenes", `${name}.built.sha1`);
+
+/** Godot scenes are generated from the saved spec. A rebuild would silently discard hand edits to the .tscn, so refuse unless told to. */
+export function guardManualEdits(root: string, edir: string, name: string, overwrite: boolean): void {
+  const tscn = path.join(edir, "scenes", `${name}.tscn`);
+  const hf = builtHashFile(root, name);
+  if (overwrite || !fs.existsSync(tscn)) return;
+  if (fs.existsSync(hf)) {
+    if (sha1(tscn) === fs.readFileSync(hf, "utf8").trim()) return;
+  } else {
+    // built before hashes were recorded: the builder writes <name>.scene.json seconds before the .tscn
+    const sj = path.join(edir, "scenes", `${name}.scene.json`);
+    if (!fs.existsSync(sj) || fs.statSync(tscn).mtimeMs - fs.statSync(sj).mtimeMs < 10 * 60_000) return;
+  }
+  throw new Error(`scenes/${name}.tscn was edited by hand after scene_build generated it. Rebuilding would discard those edits. ` +
+    `Never hand-edit a generated scene: move each change into the scene spec with scene_edit (objects/npcs by name, player, colliders for extra floors or blockers, lights, music), ` +
+    `then rebuild with scene_edit {"scene":"${name}","overwrite_manual_edits":true}. Logic that the spec cannot express belongs in your own script or scene that instances this one.`);
+}
+
+function recordBuild(root: string, edir: string, name: string): void {
+  const tscn = path.join(edir, "scenes", `${name}.tscn`);
+  if (fs.existsSync(tscn)) fs.writeFileSync(builtHashFile(root, name), sha1(tscn));
+}
+
+export async function buildScene(root: string, spec: SceneSpec, opts: { overwriteManualEdits?: boolean } = {}): Promise<Record<string, unknown>> {
   const cfg = loadConfig(root);
   const edir = engineDir(root, cfg);
   if (!engineProjectExists(cfg.engine, edir)) throw new Error(`No ${cfg.engine} project at ${edir}. Run engine_create_project first.`);
   spec = { ...spec, name: sceneName(spec.name) };
+  if (cfg.engine === "godot") guardManualEdits(root, edir, spec.name, !!opts.overwriteManualEdits);
   installRuntime(root, cfg);
   const sf = path.join(root, ".gameforge", "scenes", `${spec.name}.spec.json`);
   fs.mkdirSync(path.dirname(sf), { recursive: true });
   fs.writeFileSync(sf, JSON.stringify(spec, null, 1));
   const warnings = preflight(cfg, edir, spec);
   if (cfg.engine !== "godot" && (spec.vfx?.length || spec.cutscenes?.length || spec.ambience?.length)) warnings.push(`vfx, cutscenes and ambience are built only for Godot so far; ${cfg.engine} ignores them (the spec keeps them).`);
-  if (cfg.engine === "godot") return { ...(await buildGodot(cfg, edir, spec)), warnings };
+  if (cfg.engine === "godot") {
+    const r = await buildGodot(cfg, edir, spec);
+    if (r.ok) recordBuild(root, edir, spec.name);
+    return { ...r, warnings };
+  }
   if (cfg.engine === "unity") return { ...(await buildUnity(root, cfg, edir, spec)), warnings };
   return { ...(await buildUnreal(cfg, edir, spec)), warnings };
 }

@@ -9,7 +9,7 @@ Game Forge gives you five MCP servers. Every generated file lands in the game pr
 
 | Server | Main tools |
 |---|---|
-| gameforge-engine | **studio_status**, **quality_audit**, **brief_get**, **brief_save**, **brief_questions**, project_init, engine_status, engine_create_project, engine_import_assets, **scene_build**, **scene_lighting**, **scene_scatter**, **vfx_create**, **cutscene_build**, **ui_build**, **engine_playtest**, **engine_profile**, **engine_export**, engine_check, engine_run_godot, engine_open, assets_list |
+| gameforge-engine | **studio_status**, **quality_audit**, **brief_get**, **brief_save**, **brief_questions**, project_init, engine_status, engine_create_project, engine_import_assets, **scene_build**, **scene_edit**, **scene_lighting**, **scene_scatter**, **vfx_create**, **cutscene_build**, **ui_build**, **engine_playtest**, **engine_profile**, **engine_export**, engine_check, engine_run_godot, engine_open, assets_list |
 | gameforge-audio | **audio_setup** (free engines), music_compose, music_generate, cast_set_voice, voice_list, voice_audition, voice_speak, voice_verify, sfx_generate, ambience_generate, sound_search, sound_import, sound_library_add, credits_generate, **audio_analyze**, audio_convert |
 | gameforge-3d | model_setup, **model_human** (anatomical people with facial shapes), **model_animate**, model_human_assets, **material_create**, **material_apply**, **env_kit**, **terrain_generate**, **model_optimize**, model_character (blockout only), model_building, model_vehicle, model_prop, model_script, model_preview, model_from_text, model_from_image |
 | gameforge-image | image_generate, image_view, image_process |
@@ -63,3 +63,4 @@ Coordinates are meters, Y up, the camera starts behind the player looking toward
 - Report licenses honestly: procedural/Blender/SoundFont assets are the user's; ACE-Step, Kokoro and Chatterbox output is commercial-OK; Piper depends on the voice; MusicGen is non-commercial; Windows SAPI voices are for prototyping; library sounds carry their own license; cloud providers depend on the user's plan (see manifest `license`). Run `credits_generate` before a release.
 - Prefer free local tools first: call `audio_setup` once per session and offer to install missing engines (soundfont + kokoro are small; chatterbox and acestep want an NVIDIA GPU). Use cloud APIs when the user has keys and asks for them.
 - Name assets in snake_case; dialogue ids like `<character>_<situation>`.
+- Scenes are generated from a spec: change a built scene with `scene_edit` (and scene_lighting, scene_scatter, vfx_create, cutscene_build), never by editing the .tscn/.unity file. Rebuilds refuse to overwrite hand edits until they are moved into the spec.

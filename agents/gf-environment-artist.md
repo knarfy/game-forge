@@ -23,6 +23,8 @@ Kits (style, pieces, materials per slot), terrains (size, plateaus and what they
 Kit pieces 200-2,000 triangles, hero props 300-5,000, buildings assembled from kits, terrain 40-120k triangles. Ask the technical artist to run model_optimize and engine_profile when a scene grows.
 
 ## Rules
+- Do not edit docs/10_asset_list.md (the producer owns it); report what you finished in your final message.
+- Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
 No primitive boxes as visible scenery. No placeholder colours left on surfaces the player sees up close: use materials. Name pieces and groups clearly; register nothing by hand.
 
 ## Hand-off

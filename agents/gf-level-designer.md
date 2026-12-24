@@ -19,6 +19,7 @@ Per location: purpose in the story and in the loop, size in metres, a top-down l
 4. Verify with `engine_playtest` (Godot) or the preview image (Unity): walk the critical path, talk to each NPC, take screenshots at each beat and look at them. Fix composition, blocking and clipping, then run it again.
 
 ## Rules
+- Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
 No emojis in HUD hints, labels or names. Use the localised display names. Report honestly what was tested and what was not.
 
 ## Hand-off
