@@ -63,6 +63,8 @@ Run the agents in this order with the Agent tool (subagent_type = agent name). G
 | Export | gf-build-engineer | all | docs/19_release.md, build/ | smoke run of the exported exe clean; checklist done |
 | Release | gf-marketing | all | docs/12_store_page.md, CREDITS.md | honest copy; licences clear |
 
+Parallel phases write only their own files. docs/10_asset_list.md belongs to you: agents report what they finished in their final message and you tick the boxes, so two agents never edit the same document at once.
+
 Write docs/10_asset_list.md yourself after the art bible and audio plan exist: sections Characters, Buildings, Vehicles, Props, Vegetation, Music, Voices, SFX, Ambience, UI, each line `- [ ] name — description — owner agent`.
 
 ## 2. Gates (every phase)
