@@ -1295,3 +1295,40 @@ def render_preview(path, views=("three_quarter", "front", "side", "back"), size=
     for o in added:
         bpy.data.objects.remove(o, do_unlink=True)
     return path
+
+
+# ---------------------------------------------------------------- animation data (Blender 4.4+ layered actions)
+
+def action_fcurves(action, slot=None):
+    """All F-curves of an action. Blender 5 removed Action.fcurves: curves live in
+    action.layers[i].strips[j].channelbag(slot). Works on old and new actions."""
+    if hasattr(action, "layers") and len(action.layers):
+        out = []
+        for layer in action.layers:
+            for strip in layer.strips:
+                for bag in getattr(strip, "channelbags", []):
+                    if slot is None or bag.slot == slot:
+                        out.extend(bag.fcurves)
+        return out
+    return list(getattr(action, "fcurves", []))
+
+
+def action_keyframes(action):
+    """Sorted frame numbers that have a key in any channel."""
+    return sorted({int(round(k.co[0])) for fc in action_fcurves(action) for k in fc.keyframe_points})
+
+
+def bone_fcurves(action, bone):
+    """F-curves that animate one pose bone, e.g. bone_fcurves(act, 'hand.R')."""
+    tag = f'pose.bones["{bone}"]'
+    return [fc for fc in action_fcurves(action) if fc.data_path.startswith(tag)]
+
+
+def set_action(obj, action):
+    """Assign an action to an object (and its first slot on Blender 4.4+)."""
+    if not obj.animation_data:
+        obj.animation_data_create()
+    obj.animation_data.action = action
+    if hasattr(obj.animation_data, "action_slot") and getattr(action, "slots", None) and len(action.slots):
+        if obj.animation_data.action_slot is None:
+            obj.animation_data.action_slot = action.slots[0]

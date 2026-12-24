@@ -17,6 +17,7 @@ docs/05_narrative.md (characters, personalities), docs/07_storyboard.md (gesture
 5. Player: make sure the player model has walk and run (Shift sprint plays run when it exists).
 
 ## Rules
+- Blender is 5.x: Action.fcurves no longer exists. In model_script use action_fcurves(act), action_keyframes(act), bone_fcurves(act, bone) and set_action(obj, act).
 - Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
 No robotic symmetry in idles: break it with a head turn or a weight shift. Mixamo-rigged characters (rig "mixamo") can also take any Mixamo clip; note which ones in docs/14_animation.md with their license.
 
