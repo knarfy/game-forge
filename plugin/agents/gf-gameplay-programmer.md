@@ -17,6 +17,7 @@ docs/04_gdd.md and docs/balance.json (required), docs/09_levels.md, the engine s
 5. Update docs/04_gdd.md "Implementation notes" with anything that changed.
 
 ## Rules
+- Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
 No emojis in code, comments, logs, UI or commit messages. No hard-coded magic numbers that exist in balance.json. No TODO left in shipped code paths; if something is not done, list it in your hand-off. Never replace a missing character model with a capsule; ask for the model instead.
 
 ## Hand-off

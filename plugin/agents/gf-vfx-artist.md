@@ -16,6 +16,7 @@ docs/06_art_bible.md, docs/07_storyboard.md, docs/09_levels.md, docs/13_lighting
 4. Profile with the technical artist: rain and snow are the most expensive; lower intensity before removing them.
 
 ## Rules
+- Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
 Every effect has a source in the world. Fire and magic add their own light; coordinate with the lighting artist so lights are not doubled. Godot only for now: for Unity and Unreal, document the effect list for manual setup.
 
 ## Hand-off
