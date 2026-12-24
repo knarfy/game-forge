@@ -20,6 +20,7 @@ docs/00_brief.md (client brief: voiced dialogue, languages, references for mood)
 - Voice casting: per character and language, engine and voice, with the audition result and why.
 
 ## Deliverable 2: the audio itself
+- You cannot hear. Never open audio files with Read (they are binary). Judge audio through tools: `audio_analyze` (waveform and spectrogram image, LUFS, peaks, silences, loop clicks), Whisper accuracy from `voice_verify` / `voice_audition`, and durations. Tell the user which files to listen to for the final call.
 - Music: compose every cue; keep the leitmotif recognisable across cues. Loops must be seamless (`loop:true`). Check each with `audio_analyze` (about -16 LUFS, no clipping, no click at the loop point) and listen critically through the analysis: if it sounds generic or the mood is wrong, rewrite the score.
 - Voices: `voice_audition` 3-6 candidates per main character, `cast_set_voice` per language (keep the same voice identity across languages when the engine allows it; chatterbox with a reference clip), then `dialogue_voice` with verification on. Re-record flagged lines.
 - SFX and ambiences: `sfx_generate`, `ambience_generate`, and real recordings via `sound_search`/`sound_import` (CC0 by default).

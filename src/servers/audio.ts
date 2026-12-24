@@ -392,7 +392,7 @@ server.registerTool(
     return textResult({
       ok: true, folder: dir,
       takes: res.map((r, i) => ({ ...candidates[i], file: r.out, ok: r.ok, ...(r.error ? { error: r.error } : {}), ...(r.ok ? { seconds: +durationOfWav(r.out).toFixed(2) } : {}), ...(Array.isArray(checks) ? { accuracy: checks.find((c) => c.file === r.out)?.accuracy, heard: checks.find((c) => c.file === r.out)?.heard } : {}) })),
-      tip: "Listen in VS Code (open the WAVs) and pick one; then cast_set_voice with that provider/voice.",
+      tip: "Agents cannot hear audio and must not Read WAV files. Choose on evidence: accuracy and heard text (Whisper), duration (pace), and audio_analyze on the best takes (waveform and spectrogram image, loudness, pitch range). Then cast_set_voice with the winner and tell the user where the takes are so they can listen and overrule.",
     });
   }),
 );
