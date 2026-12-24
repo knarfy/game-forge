@@ -145,9 +145,16 @@ server.registerTool(
   {
     title: "List available voices",
     description: "List voices for a provider: kokoro (local, 50+ natural voices), piper (local, 100+ voices, downloaded on first use, license per voice), chatterbox (clones a reference clip), sapi (Windows voices), elevenlabs (account voices), openai.",
-    inputSchema: { provider: z.enum(["kokoro", "piper", "chatterbox", "sapi", "elevenlabs", "openai"]), language: z.string().optional().describe("Filter, e.g. es, en, es_MX, en-GB") },
+    inputSchema: { provider: z.enum(["kokoro", "piper", "chatterbox", "sapi", "elevenlabs", "openai"]).optional().describe("Omit to list every local provider that is installed (kokoro, piper, chatterbox, sapi) plus cloud ones with a key"), language: z.string().optional().describe("Filter, e.g. es, en, es_MX, en-GB") },
   },
-  safe(async ({ provider, language }) => textResult(await listVoices(provider, language))),
+  safe(async ({ provider, language }) => {
+    if (provider) return textResult(await listVoices(provider, language));
+    const out: Record<string, unknown> = {};
+    for (const p of ["kokoro", "piper", "chatterbox", "sapi", "elevenlabs", "openai"] as const) {
+      try { out[p] = await listVoices(p, language); } catch (e) { out[p] = { unavailable: String((e as Error).message || e).slice(0, 160) }; }
+    }
+    return textResult(out);
+  }),
 );
 
 const castSchema = {
@@ -353,14 +360,26 @@ server.registerTool(
     description: "Render the same line with several voices so you (or the user) can pick a cast. Files go to .gameforge/auditions/<character>/ (not registered as assets). Typical: 3-6 candidates from voice_list, then cast_set_voice with the winner.",
     inputSchema: {
       character: z.string(), text: z.string(), language: z.string().default("en"),
-      candidates: z.array(z.object({ provider: castSchema.provider, voice: z.string(), pitch: castSchema.pitch, effect: castSchema.effect, rate: castSchema.rate, exaggeration: castSchema.exaggeration })).min(1).max(12),
+      candidates: z.array(z.union([
+        z.object({ provider: castSchema.provider, voice: z.string(), pitch: castSchema.pitch, effect: castSchema.effect, rate: castSchema.rate, exaggeration: castSchema.exaggeration }),
+        z.string().describe('Shorthand: "kokoro:ef_dora", or a bare voice id (provider taken from `provider` or guessed from the id)'),
+      ])).min(1).max(12),
+      provider: castSchema.provider.optional().describe("Provider for candidates given as bare voice ids"),
       emotion: z.string().optional(),
       verify: z.boolean().default(true).describe("Whisper word accuracy per candidate"),
       project_dir: projectDir,
     },
   },
-  safe(async ({ character, text, language, candidates, emotion, verify, project_dir }) => {
+  safe(async ({ character, text, language, candidates: raw, provider: defProvider, emotion, verify, project_dir }) => {
     const root = projectRoot(project_dir);
+    const PROVIDERS = ["kokoro", "chatterbox", "piper", "sapi", "elevenlabs", "openai"] as const;
+    type P = (typeof PROVIDERS)[number];
+    const guess = (v: string): P => /^Microsoft /i.test(v) ? "sapi" : /^[a-z]{2}_[A-Z]{2}-/.test(v) ? "piper" : /^[a-z]{2}_[a-z]+(,|$)/.test(v) ? "kokoro" : /\.wav$/i.test(v) ? "chatterbox" : "kokoro";
+    const candidates = raw.map((c) => {
+      if (typeof c !== "string") return c;
+      const m = c.match(/^(kokoro|chatterbox|piper|sapi|elevenlabs|openai):(.*)$/);
+      return m ? { provider: m[1] as P, voice: m[2] } : { provider: defProvider || guess(c), voice: c };
+    });
     const dir = path.join(root, ".gameforge", "auditions", slug(character));
     fs.mkdirSync(dir, { recursive: true });
     const jobs = candidates.map((c, i) => ({
