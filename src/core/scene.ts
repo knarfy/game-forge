@@ -134,7 +134,8 @@ export async function buildScene(root: string, spec: SceneSpec, opts: { overwrit
   if (cfg.engine !== "godot" && (spec.vfx?.length || spec.cutscenes?.length || spec.ambience?.length)) warnings.push(`vfx, cutscenes and ambience are built only for Godot so far; ${cfg.engine} ignores them (the spec keeps them).`);
   if (cfg.engine === "godot") {
     const r = await buildGodot(cfg, edir, spec);
-    if (r.ok) finishGodotBuild(root, edir, spec.name);
+    // GF_BUILD_OK means the builder saved the scene, even when Godot also logged errors: record it, or the next rebuild looks like a hand edit
+    if (r.scene) finishGodotBuild(root, edir, spec.name);
     return { ...r, warnings };
   }
   if (cfg.engine === "unity") return { ...(await buildUnity(root, cfg, edir, spec)), warnings };
