@@ -110,6 +110,11 @@ fs.mkdirSync(path.join(game, "assets", "dialogue"), { recursive: true });
 fs.writeFileSync(path.join(game, "assets", "dialogue", "a.json"), JSON.stringify({ id: "a", nodes: [{ id: "n", text: { es: "Compra el pack de micropagos.", en: "Buy the pack." } }] }));
 const f = W.checkBrief(game);
 ok(f.some((x) => x.rule === "brief-excluded" && x.severity === "error"), "excluded term in dialogue is an error");
+// documents: rule lines (also wrapped negative prompts) are not uses; a use under another heading is
+fs.mkdirSync(path.join(game, "docs"), { recursive: true });
+fs.writeFileSync(path.join(game, "docs", "07_storyboard.md"), ["# Board", "- Shared negative prompt for every panel: \"neon, rainbow,", "  glow, cartoon, anime,", "  plastic surfaces, zombis, gore\".", "", "## Not this", "- Nada de micropagos.", "## Shop", "La tienda vende micropagos de monedas."].join("\n"));
+const d = W.checkBrief(game).filter((x) => x.file === "docs/07_storyboard.md");
+ok(d.length === 1 && d[0].line === 9, `wrapped negative prompt and "not this" list ignored, real use flagged (${d.map((x) => x.line).join(",") || "none"})`);
 
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nALL PASSED");
 console.log(`screenshots: ${out}`);

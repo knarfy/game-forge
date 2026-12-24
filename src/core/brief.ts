@@ -234,7 +234,7 @@ const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 /** Stem a word for loose matching across singular/plural and en/es spelling ("zombis" ~ "zombie", "zombies"). */
 const stem = (w: string) => { const f = fold(w); return f.length > 5 ? f.replace(/(es|s)$/, "") : f; };
 const STOP = new Set("the and with that this from for you your una uno unos unas los las del con que por para como pero sin sobre must have tiene tienen debe juego game player jugador where donde can puede".split(" "));
-const FORBID = /\b(no|not|never|avoid|avoids|without|banned|bans?|forbid|forbids|forbidden|prohibits?|rules? out|ruled out|don't|do not|exclude[ds]?|exclusions?|nunca|evitar|evita|prohib[eí][a-z]*|sin|jam[aá]s|excluid[oa]s?|excluye[n]?|exclusi[oó]n|nada de)\b/i;
+const FORBID = /\b(no|not|never|avoid|avoids|without|banned|bans?|forbid|forbids|forbidden|prohibits?|rules? out|ruled out|don't|do not|exclude[ds]?|exclusions?|nunca|evitar|evita|prohib[eí][a-z]*|sin|jam[aá]s|excluid[oa]s?|excluye[n]?|exclusi[oó]n|nada de|negative|negativo|negative prompt)\b/i;
 
 function termRegex(term: string): RegExp | null {
   const words = fold(term).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 4 && !STOP.has(w));
@@ -274,7 +274,16 @@ export function checkBrief(root: string): Finding[] {
       for (const f of files) {
         let lines: string[];
         try { lines = fs.readFileSync(f, "utf8").split(/\r?\n/); } catch { continue; }
-        const hit = lines.findIndex((ln) => re.test(fold(ln)) && !(severity === "warning" && FORBID.test(ln)));
+        // a rule line ("no zombies", a negative prompt) may wrap: look back up to 6 lines within the same paragraph
+        const forbidding = (i: number) => {
+          for (let k = i; k >= Math.max(0, i - 6); k--) {
+            if (k < i && !lines[k].trim()) break;
+            if (FORBID.test(lines[k])) return true;
+            if (/^\s*(#|[-*+] |\d+[.)] )/.test(lines[k])) break; // a heading or list item starts the paragraph
+          }
+          return false;
+        };
+        const hit = lines.findIndex((ln, i) => re.test(fold(ln)) && !(severity === "warning" && forbidding(i)));
         if (hit < 0 || out.some((o) => o.rule === "brief-excluded" && o.file === rel(f) && o.line === hit + 1)) continue;
         // show the sentence that matched, not a whole JSON line
         const ln = lines[hit];
