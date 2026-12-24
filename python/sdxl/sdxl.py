@@ -13,6 +13,7 @@ def main():
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--model", default="stabilityai/stable-diffusion-xl-base-1.0")
+    ap.add_argument("--lowvram", action="store_true", help="GPU shared with other programs: keep only the active part of the model on the GPU")
     a = ap.parse_args()
 
     import torch
@@ -26,7 +27,10 @@ def main():
         pipe = StableDiffusionXLPipeline.from_pretrained(a.model, dtype=dtype, **kw)
     except TypeError:
         pipe = StableDiffusionXLPipeline.from_pretrained(a.model, torch_dtype=dtype, **kw)
-    pipe = pipe.to(device)
+    if device == "cuda" and a.lowvram:
+        pipe.enable_model_cpu_offload()
+    else:
+        pipe = pipe.to(device)
     if device == "cuda":
         try:
             pipe.vae.enable_slicing()

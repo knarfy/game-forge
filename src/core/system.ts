@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { GameForgeConfig } from "./project.js";
 
@@ -28,7 +28,9 @@ export function run(
     let timedOut = false;
     const t = setTimeout(() => {
       timedOut = true;
-      child.kill();
+      // a venv python.exe is a launcher with the real interpreter as a child: kill the whole tree on Windows
+      if (process.platform === "win32" && child.pid) { try { spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true }); } catch { child.kill(); } }
+      else child.kill();
     }, opts.timeoutMs ?? 300_000);
     child.stdout.on("data", (d) => (stdout += d.toString()));
     child.stderr.on("data", (d) => (stderr += d.toString()));

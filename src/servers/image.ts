@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { requireVram } from "../core/gpu.js";
 import { createServer, start, safe, textResult } from "../core/mcp.js";
 import { projectRoot, loadConfig, assetDir, registerAsset, slug, LICENSES, requireKey } from "../core/project.js";
 import { run, detectTools, requireTool, pythonScriptsDir, pyError } from "../core/system.js";
@@ -56,11 +57,14 @@ server.registerTool(
     if (prov === "sdxl") {
       const tools = detectTools(cfg);
       const py = requireTool(tools, "python", 'Local Python env not found. Run "Game Forge: Install Local AI (GPU)" or set GAMEFORGE_PYTHON.');
+      const mode = requireVram("SDXL image generation", 9000, 3500);
       const [w, h] = SIZES[aspect];
       const args = [path.join(pythonScriptsDir(), "sdxl", "sdxl.py"), "--prompt", full, "--out", out, "--width", String(w), "--height", String(h), "--steps", String(steps ?? 30), "--seed", String(seed ?? 0)];
       if (negative) args.push("--negative", negative);
-      const r = await run(py, args, { timeoutMs: 3_600_000 });
-      if (r.code !== 0 || !fs.existsSync(out)) throw new Error(`SDXL failed: ${pyError(r.stderr, r.stdout)}`);
+      if (mode === "low") args.push("--lowvram");
+      // first run downloads ~7 GB; after that an image takes seconds (full) to a couple of minutes (low-memory mode)
+      const r = await run(py, args, { timeoutMs: 1_200_000 });
+      if (r.code !== 0 || !fs.existsSync(out)) throw new Error(r.timedOut ? "SDXL took more than 20 minutes and was stopped: the GPU is probably busy with other programs. Check with the user before retrying." : `SDXL failed: ${pyError(r.stderr, r.stdout)}`);
     } else if (prov === "openai") {
       const key = requireKey("openai");
       const res = await fetch("https://api.openai.com/v1/images/generations", {

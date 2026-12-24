@@ -1,3 +1,4 @@
+import { requireVram } from "./gpu.js";
 import fs from "node:fs";
 import path from "node:path";
 import { run, detectTools, requireTool, tmpFile, pythonScriptsDir, pyError, type ToolPaths } from "./system.js";
@@ -432,6 +433,7 @@ async function aceHealthy(): Promise<boolean> {
 /** Starts the ACE-Step API server in the background (stays up for later calls; first start downloads models). */
 export async function ensureAceStep(): Promise<void> {
   if (await aceHealthy()) return;
+  requireVram("ACE-Step music generation", 6000, 4000);
   if (!isInstalled("acestep")) throw new Error('ACE-Step is not installed. Run audio_setup with install:"acestep" (free, MIT, ~10 GB, NVIDIA GPU recommended).');
   const dir = ACESTEP_DIR();
   const py = path.join(dir, ".venv", "Scripts", "python.exe");
@@ -528,6 +530,7 @@ export async function musicFromPrompt(provider: string, prompt: string, seconds:
     } finally { fs.rmSync(raw, { force: true }); }
   }
   if (provider === "musicgen") {
+    requireVram("MusicGen", 5000, 3000);
     const py = requireTool(tools, "python", 'Local MusicGen not installed. Run "Game Forge: Install Local MusicGen (GPU)" or set GAMEFORGE_PYTHON.');
     const script = path.join(pythonScriptsDir(), "musicgen", "musicgen.py");
     const r = await run(py, [script, "--prompt", prompt, "--seconds", String(seconds), "--out", outWav, "--model", opts.model || "small", "--seed", String(opts.seed ?? 0)], { timeoutMs: 1_200_000 });
