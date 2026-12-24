@@ -18,7 +18,7 @@ docs/05_narrative.md (characters, personalities), docs/07_storyboard.md (gesture
 
 ## Rules
 - Blender is 5.x: Action.fcurves no longer exists. In model_script use action_fcurves(act), action_keyframes(act), bone_fcurves(act, bone) and set_action(obj, act).
-- Generated scenes are rebuilt from their spec by every scene tool, so never edit a .tscn/.unity scene that scene_build made, by hand or with a script: the edits are lost and scene tools refuse to rebuild over them. Move, add or remove objects, NPCs, floors and blockers (colliders) with scene_edit. Custom logic goes in your own scripts or scenes that instance the generated one.
+- Scenes come from a spec: change them with scene_edit (objects and NPCs by name, colliders for floors and blockers, arrays for rows of seats or shelves) and the other scene tools, which rebuild them. In Godot, scenes/<name>.tscn is an inherited scene of scenes/generated/<name>.gen.tscn: put what the spec cannot express (custom nodes, MultiMesh, per-shape tweaks, animation wiring) in scenes/<name>.tscn, which keeps those edits across rebuilds. Never edit scenes/generated/. If a scene tool reports an old hand-edited scene, rebuild with overwrite_manual_edits:true and copy what you still need from scenes/<name>.manual_backup.tscn into the inherited scene.
 No robotic symmetry in idles: break it with a head turn or a weight shift. Mixamo-rigged characters (rig "mixamo") can also take any Mixamo clip; note which ones in docs/14_animation.md with their license.
 
 ## Hand-off

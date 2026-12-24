@@ -71,26 +71,53 @@ function preflight(cfg: GameForgeConfig, edir: string, spec: SceneSpec): string[
 const sha1 = (f: string) => crypto.createHash("sha1").update(fs.readFileSync(f)).digest("hex");
 const builtHashFile = (root: string, name: string) => path.join(root, ".gameforge", "scenes", `${name}.built.sha1`);
 
-/** Godot scenes are generated from the saved spec. A rebuild would silently discard hand edits to the .tscn, so refuse unless told to. */
-export function guardManualEdits(root: string, edir: string, name: string, overwrite: boolean): void {
-  const tscn = path.join(edir, "scenes", `${name}.tscn`);
+/** Godot scene layout: scene_build regenerates scenes/generated/<name>.gen.tscn from the spec; scenes/<name>.tscn
+ *  is an inherited scene of it that keeps every hand edit (moved nodes, added nodes, disabled shapes) across rebuilds. */
+export const godotScenePaths = (edir: string, name: string) => ({
+  main: path.join(edir, "scenes", `${name}.tscn`),
+  gen: path.join(edir, "scenes", "generated", `${name}.gen.tscn`),
+  genRes: `res://scenes/generated/${name}.gen.tscn`,
+});
+
+const isOverlay = (file: string, genRes: string) => fs.existsSync(file) && fs.readFileSync(file, "utf8").slice(0, 2000).includes(`path="${genRes}"`);
+
+/** Is the generated file (or a pre-overlay scene) changed since Game Forge wrote it? */
+function editedSinceBuild(root: string, edir: string, name: string, file: string): boolean {
+  if (!fs.existsSync(file)) return false;
   const hf = builtHashFile(root, name);
-  if (overwrite || !fs.existsSync(tscn)) return;
-  if (fs.existsSync(hf)) {
-    if (sha1(tscn) === fs.readFileSync(hf, "utf8").trim()) return;
-  } else {
-    // built before hashes were recorded: the builder writes <name>.scene.json seconds before the .tscn
-    const sj = path.join(edir, "scenes", `${name}.scene.json`);
-    if (!fs.existsSync(sj) || fs.statSync(tscn).mtimeMs - fs.statSync(sj).mtimeMs < 10 * 60_000) return;
-  }
-  throw new Error(`scenes/${name}.tscn was edited by hand after scene_build generated it. Rebuilding would discard those edits. ` +
-    `Never hand-edit a generated scene: move each change into the scene spec with scene_edit (objects/npcs by name, player, colliders for extra floors or blockers, lights, music), ` +
-    `then rebuild with scene_edit {"scene":"${name}","overwrite_manual_edits":true}. Logic that the spec cannot express belongs in your own script or scene that instances this one.`);
+  if (fs.existsSync(hf)) return sha1(file) !== fs.readFileSync(hf, "utf8").trim();
+  // built before hashes were recorded: the builder writes <name>.scene.json seconds before the scene
+  const sj = path.join(edir, "scenes", `${name}.scene.json`);
+  return fs.existsSync(sj) && fs.statSync(file).mtimeMs - fs.statSync(sj).mtimeMs > 10 * 60_000;
 }
 
-function recordBuild(root: string, edir: string, name: string): void {
-  const tscn = path.join(edir, "scenes", `${name}.tscn`);
-  if (fs.existsSync(tscn)) fs.writeFileSync(builtHashFile(root, name), sha1(tscn));
+/** Refuse to rebuild over work that would be lost: hand edits to the generated base, or a pre-overlay scene edited by hand. */
+export function guardManualEdits(root: string, edir: string, name: string, overwrite: boolean): void {
+  if (overwrite) return;
+  const p = godotScenePaths(edir, name);
+  const legacy = fs.existsSync(p.main) && !isOverlay(p.main, p.genRes);
+  const file = legacy ? p.main : p.gen;
+  if (!editedSinceBuild(root, edir, name, file)) return;
+  if (legacy) throw new Error(`scenes/${name}.tscn was edited by hand after scene_build generated it (an older Game Forge wrote the whole scene there). Rebuilding replaces it. ` +
+    `Either move the changes into the spec with scene_edit (objects/npcs by name, colliders, arrays, lights), or rebuild with overwrite_manual_edits:true: the old file is kept as scenes/${name}.manual_backup.tscn, ` +
+    `and from then on scenes/${name}.tscn is an inherited scene that keeps hand edits across rebuilds, so you can copy what the spec cannot express (custom nodes, tweaks) from the backup into it.`);
+  throw new Error(`scenes/generated/${name}.gen.tscn was edited by hand. It is regenerated from the spec on every rebuild. ` +
+    `Put changes in the spec with scene_edit, or in scenes/${name}.tscn (the inherited scene, which keeps edits). Rebuild with overwrite_manual_edits:true to discard the edits to the generated file.`);
+}
+
+/** After a Godot build: back up a replaced pre-overlay scene (always: its edits cannot be detected reliably after the rebuild), write the inherited scene if missing, record the hash of the generated base. */
+function finishGodotBuild(root: string, edir: string, name: string): void {
+  const p = godotScenePaths(edir, name);
+  if (fs.existsSync(p.main) && !isOverlay(p.main, p.genRes)) {
+    fs.copyFileSync(p.main, path.join(edir, "scenes", `${name}.manual_backup.tscn`));
+    fs.rmSync(p.main);
+    try { fs.rmSync(p.main + ".uid"); } catch { /* none */ }
+  }
+  if (!fs.existsSync(p.main)) {
+    const root_ = name.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("");
+    fs.writeFileSync(p.main, `[gd_scene load_steps=2 format=3]\n\n[ext_resource type="PackedScene" path="${p.genRes}" id="1_gen"]\n\n[node name="${root_}" instance=ExtResource("1_gen")]\n`);
+  }
+  if (fs.existsSync(p.gen)) fs.writeFileSync(builtHashFile(root, name), sha1(p.gen));
 }
 
 export async function buildScene(root: string, spec: SceneSpec, opts: { overwriteManualEdits?: boolean } = {}): Promise<Record<string, unknown>> {
@@ -107,7 +134,7 @@ export async function buildScene(root: string, spec: SceneSpec, opts: { overwrit
   if (cfg.engine !== "godot" && (spec.vfx?.length || spec.cutscenes?.length || spec.ambience?.length)) warnings.push(`vfx, cutscenes and ambience are built only for Godot so far; ${cfg.engine} ignores them (the spec keeps them).`);
   if (cfg.engine === "godot") {
     const r = await buildGodot(cfg, edir, spec);
-    if (r.ok) recordBuild(root, edir, spec.name);
+    if (r.ok) finishGodotBuild(root, edir, spec.name);
     return { ...r, warnings };
   }
   if (cfg.engine === "unity") return { ...(await buildUnity(root, cfg, edir, spec)), warnings };

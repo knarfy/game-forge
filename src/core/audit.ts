@@ -107,7 +107,7 @@ export function auditProject(root: string): { findings: Finding[]; summary: Reco
   checked.dialogues = dlgs.length;
 
   // 3. engine project: scripts and scenes (UI strings, emojis, placeholders, primitive characters)
-  const code = walk(edir, [".gd", ".cs", ".py", ".cpp", ".h", ".tscn", ".tres", ".json", ".cfg", ".uxml", ".ini"]);
+  const code = walk(edir, [".gd", ".cs", ".py", ".cpp", ".h", ".tscn", ".tres", ".json", ".cfg", ".uxml", ".ini"]).filter((f) => !f.endsWith(".manual_backup.tscn"));
   for (const f of code) {
     const isScene = /\.(tscn|json|uxml)$/i.test(f);
     scanLines(root, f, findings, { playerFacing: isScene, prose: false });

@@ -616,7 +616,7 @@ static func setup_loops(ap: AnimationPlayer) -> void:
 			ap.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 `;
 
-/** Headless builder: reads res://scenes/<name>.scene.json and writes res://scenes/<name>.tscn. */
+/** Headless builder: reads res://scenes/<name>.scene.json and writes the generated base res://scenes/generated/<name>.gen.tscn. */
 export const GODOT_SCENE_BUILDER = `extends SceneTree
 ## Game Forge scene builder (generated). godot --headless --path <proj> --script res://addons/gameforge/gf_scene_builder.gd -- res://scenes/x.scene.json
 
@@ -723,7 +723,11 @@ func _initialize() -> void:
 		lab.add_theme_constant_override("outline_size", 6)
 		hud.add_child(lab)
 		_own(level, hud)
-	var out := "res://scenes/%s.tscn" % String(spec.get("name", "level")).to_snake_case()
+	# The generated base goes to scenes/generated/; scenes/<name>.tscn is an inherited scene that holds hand edits (written by Game Forge).
+	var sname := String(spec.get("name", "level")).to_snake_case()
+	var out := "res://scenes/generated/%s.gen.tscn" % sname
+	var main_path := "res://scenes/%s.tscn" % sname
+	DirAccess.make_dir_recursive_absolute("res://scenes/generated")
 	var ps := PackedScene.new()
 	var err := ps.pack(level)
 	if err != OK:
@@ -737,11 +741,11 @@ func _initialize() -> void:
 		quit(1)
 		return
 	if spec.get("main", false):
-		ProjectSettings.set_setting("application/run/main_scene", out)
+		ProjectSettings.set_setting("application/run/main_scene", main_path)
 		ProjectSettings.save()
 	for l in log_lines:
 		print(l)
-	print("GF_BUILD_OK ", out, " nodes=", _count(level))
+	print("GF_BUILD_OK ", main_path, " nodes=", _count(level))
 	quit()
 
 ## true for a non-empty settings dictionary or boolean true (JSON fields that accept either).

@@ -346,7 +346,7 @@ server.registerTool(
     description: `Assemble a level from generated assets for the configured engine and save it as a scene:
 sky preset + sun, ground, 3D models (assets/models/<name>) with collisions, primitives, lights, a third-person/top-down/first-person player controller (WASD, Shift, Space, right-drag camera), NPCs that show "[E] Talk" and play a dialogue with voice, background music, HUD hint.
 Coordinates: meters, Y up (Godot convention); Unity/Unreal are converted. Models face +Z unless rotated. Run engine_import_assets first so models/music/dialogue are in the engine project.
-Godot: writes res://scenes/<name>.tscn (fully working). Unity: Assets/GameForge/Scenes/<name>.unity via an editor script (needs the editor closed). Unreal: a level via editor Python (static layout only).`,
+Godot: writes the generated base res://scenes/generated/<name>.gen.tscn and, once, res://scenes/<name>.tscn, an inherited scene that keeps hand edits across rebuilds (play and edit that one). Unity: Assets/GameForge/Scenes/<name>.unity via an editor script (needs the editor closed). Unreal: a level via editor Python (static layout only).`,
     inputSchema: {
       name: z.string().describe("Scene name, e.g. 'village'"),
       environment: z.object({
@@ -416,7 +416,7 @@ server.registerTool(
   {
     title: "Edit a built scene through its spec",
     description: `Change a scene made by scene_build without resending the whole spec, then rebuild it (Godot: with a screenshot).
-Generated scenes are rebuilt by every scene tool (scene_lighting, scene_scatter, vfx_create, cutscene_build...), so NEVER hand-edit the .tscn/.unity file: those edits would be lost, and scene tools refuse to rebuild over them. Put every change here instead.
+Every scene tool (scene_lighting, scene_scatter, vfx_create, cutscene_build...) rebuilds the scene from its spec, so put changes here. Godot: the rebuild writes scenes/generated/<name>.gen.tscn (never edit it); scenes/<name>.tscn is an inherited scene of it where hand edits the spec cannot express survive rebuilds (custom nodes, MultiMesh, per-shape tweaks).
 - objects / npcs: upsert by name; the fields you pass are merged into the existing entry (e.g. {"name":"office","position":[-9,0,-21]} only moves it). Give every object a name so it can be edited later.
 - remove_objects / remove_npcs: names, or "group:<tag>" to drop a scattered group.
 - colliders: invisible boxes (upsert by name) for walkable floors, ramps and blockers the meshes lack; remove_colliders by name.

@@ -1,7 +1,7 @@
 /** Studio tools that edit saved scene specs (lighting, scatter, VFX, cutscenes), build UI screens and export builds. */
 import fs from "node:fs";
 import path from "node:path";
-import { loadConfig, registerAsset, assetDir, LICENSES, slug } from "./project.js";
+import { loadConfig, registerAsset, assetDir, LICENSES, slug, withLock } from "./project.js";
 import { detectTools, requireTool, run } from "./system.js";
 import { engineDir, engineProjectExists, findUProject, installRuntime, godotImport } from "./engine.js";
 import { buildScene, playtestGodot, godotErrors, guardManualEdits, type SceneSpec } from "./scene.js";
@@ -40,11 +40,16 @@ export function loadSpec(root: string, name: string): SceneSpec {
 
 /** Apply a change to a saved scene spec, rebuild it and (Godot) return a screenshot from the player or camera. */
 export async function patchScene(root: string, name: string, fn: (s: SceneSpec & Obj) => void, o: { rebuild?: boolean; screenshot?: boolean; steps?: Obj[]; overwriteManualEdits?: boolean } = {}) {
-  const spec = loadSpec(root, name) as SceneSpec & Obj;
   const cfg0 = loadConfig(root);
   if (o.rebuild !== false && cfg0.engine === "godot") guardManualEdits(root, engineDir(root, cfg0), name, !!o.overwriteManualEdits);
-  fn(spec);
-  saveSpec(root, spec);
+  // read-modify-write under a cross-process lock so two agents' scene tools never drop each other's change
+  fs.mkdirSync(path.dirname(specFile(root, name)), { recursive: true });
+  const spec = withLock(specFile(root, name), () => {
+    const sp = loadSpec(root, name) as SceneSpec & Obj;
+    fn(sp);
+    saveSpec(root, sp);
+    return sp;
+  });
   if (o.rebuild === false) return { saved: specFile(root, name), rebuilt: false, images: [] as string[] };
   const built = (await buildScene(root, { ...spec, main: false }, { overwriteManualEdits: o.overwriteManualEdits })) as Obj & { images?: string[] };
   const images: string[] = [...(built.images || [])];
