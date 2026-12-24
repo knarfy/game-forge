@@ -420,6 +420,7 @@ Generated scenes are rebuilt by every scene tool (scene_lighting, scene_scatter,
 - objects / npcs: upsert by name; the fields you pass are merged into the existing entry (e.g. {"name":"office","position":[-9,0,-21]} only moves it). Give every object a name so it can be edited later.
 - remove_objects / remove_npcs: names, or "group:<tag>" to drop a scattered group.
 - colliders: invisible boxes (upsert by name) for walkable floors, ramps and blockers the meshes lack; remove_colliders by name.
+- arrays: rows and grids of one model (seats, shelves, posts) as a named group, with skipped cells for aisles.
 - player / camera / environment / ground: merged; null removes. music, music_volume_db, hud_hint, language: replaced.
 - show: return the current spec (objects, npcs, colliders, player) without changing anything.`,
     inputSchema: {
@@ -431,6 +432,19 @@ Generated scenes are rebuilt by every scene tool (scene_lighting, scene_scatter,
       remove_npcs: z.array(z.string()).optional(),
       colliders: z.array(colliderSchema).optional(),
       remove_colliders: z.array(z.string()).optional(),
+      arrays: z.array(z.object({
+        group: z.string().min(1).describe("Group tag; re-running with the same group replaces it"),
+        model: z.string().min(1).describe("Model asset name (assets/models/<name>), imported into the engine"),
+        origin: v3.describe("Position of the first item"),
+        count: z.tuple([z.number().int().min(1), z.number().int().min(1)]).describe("[columns along X, rows along Z] before rotation"),
+        spacing: z.tuple([z.number(), z.number()]).describe("Meters between items [x, z]"),
+        rotation_y: z.number().default(0).describe("Rotates the whole grid around origin, and each item"),
+        item_rotation_y: z.number().default(0).describe("Extra yaw for each item"),
+        skip: z.array(z.tuple([z.number().int(), z.number().int()])).optional().describe("[column, row] cells to leave empty, e.g. an aisle"),
+        row_offset: z.number().optional().describe("Shift every other row along X (staggered)"),
+        collision: z.union([z.boolean(), z.literal("box")]).default("box"),
+        scale: z.number().optional(),
+      })).optional().describe("Regular grids of one model: cinema or church seats, shelves, fence posts, parked cars, market stalls"),
       player: z.record(z.string(), z.unknown()).nullable().optional(),
       camera: z.object({ position: vec3, look_at: vec3 }).nullable().optional(),
       environment: z.record(z.string(), z.unknown()).optional(),
@@ -478,6 +492,17 @@ Generated scenes are rebuilt by every scene tool (scene_lighting, scene_scatter,
       S.objects = mergeByName(drop(S.objects as Item[], a.remove_objects), a.objects, "object");
       S.npcs = mergeByName(drop(S.npcs as Item[], a.remove_npcs), a.npcs, "npc");
       S.colliders = mergeByName(drop(S.colliders as Item[], a.remove_colliders), a.colliders as Item[], "collider");
+      for (const g of a.arrays || []) {
+        const r = (g.rotation_y * Math.PI) / 180, cos = Math.cos(r), sin = Math.sin(r);
+        const items: Item[] = [];
+        for (let row = 0; row < g.count[1]; row++) for (let col = 0; col < g.count[0]; col++) {
+          if (g.skip?.some(([c, w]) => c === col && w === row)) continue;
+          const lx = col * g.spacing[0] + (g.row_offset && row % 2 ? g.row_offset : 0), lz = row * g.spacing[1];
+          const pos = [+(g.origin[0] + lx * cos + lz * sin).toFixed(3), g.origin[1], +(g.origin[2] - lx * sin + lz * cos).toFixed(3)];
+          items.push({ name: `${g.group}_${row}_${col}`, group: g.group, model: g.model, position: pos, rotation_y: g.rotation_y + g.item_rotation_y, collision: g.collision, ...(g.scale ? { scale: g.scale } : {}) });
+        }
+        S.objects = [...(S.objects as Item[]).filter((o) => o.group !== g.group), ...items];
+      }
       for (const k of ["player", "environment", "ground", "camera"] as const) {
         const v = a[k];
         if (v === null) delete S[k];
