@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { z } from "zod";
+import { withBusyGpuAllowed } from "../core/gpu.js";
 import { createServer, start, safe, textResult } from "../core/mcp.js";
 import { projectRoot, loadConfig, updateConfig, assetDir, registerAsset, slug, LICENSES, readManifest } from "../core/project.js";
 import { renderComposition, MODES, DRUM_STYLES, type Composition } from "../core/music.js";
@@ -111,10 +112,11 @@ server.registerTool(
       model: z.enum(["small", "medium", "large"]).optional().describe("MusicGen model size"),
       seed: z.number().int().optional(),
       loop: z.boolean().optional(),
+      allow_busy_gpu: z.boolean().default(false).describe("Local acestep/musicgen only: run even when other programs keep the GPU busy. Only when the user has accepted the wait"),
       project_dir: projectDir,
     },
   },
-  safe(async ({ name, prompt, seconds, provider, lyrics, language, bpm, key, time_signature, quality, model, seed, loop, project_dir }) => {
+  safe(async ({ allow_busy_gpu, ...a }) => withBusyGpuAllowed(allow_busy_gpu, async () => { const { name, prompt, seconds, provider, lyrics, language, bpm, key, time_signature, quality, model, seed, loop, project_dir } = a;
     const root = projectRoot(project_dir);
     const cfg = loadConfig(root);
     const known = ["acestep", "musicgen", "elevenlabs", "stability"];
@@ -135,7 +137,7 @@ server.registerTool(
       ...(capped ? { note: `MusicGen is limited to 30 s per clip (asked ${seconds}s). Use acestep for long tracks.` } : {}),
       tip: "Check the result with audio_analyze (loudness, loop seam, spectrogram). Change seed for a different take.",
     });
-  }),
+  })),
 );
 
 server.registerTool(

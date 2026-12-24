@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { requireVram } from "../core/gpu.js";
+import { requireVram, withBusyGpuAllowed } from "../core/gpu.js";
 import { createServer, start, safe, textResult } from "../core/mcp.js";
 import { projectRoot, loadConfig, assetDir, registerAsset, slug, LICENSES, requireKey } from "../core/project.js";
 import { run, detectTools, requireTool, pythonScriptsDir, pyError } from "../core/system.js";
@@ -45,10 +45,11 @@ server.registerTool(
       negative: z.string().optional().describe("Things to avoid (sdxl/stability)"),
       seed: z.number().int().optional(),
       steps: z.number().int().min(10).max(60).optional().describe("sdxl steps (default 30)"),
+      allow_busy_gpu: z.boolean().default(false).describe("Local SDXL only: run even when other programs keep the GPU busy (can take an hour). Only when the user has accepted that wait"),
       project_dir: projectDir,
     },
   },
-  safe(async ({ name, prompt, kind, provider, aspect, transparent, negative, seed, steps, project_dir }) => {
+  safe(async ({ allow_busy_gpu, ...a }) => withBusyGpuAllowed(allow_busy_gpu, async () => { const { name, prompt, kind, provider, aspect, transparent, negative, seed, steps, project_dir } = a;
     const root = projectRoot(project_dir);
     const cfg = loadConfig(root);
     const prov = provider || (["sdxl", "openai", "stability"].includes(cfg.providers.image) ? cfg.providers.image : "sdxl");
@@ -89,7 +90,7 @@ server.registerTool(
     }
     registerAsset(root, { absPath: out, type: "image", name, provider: prov, prompt: full, params: { kind, aspect, seed }, license: LICENSES[prov] ?? "" });
     return textResult({ ok: true, file: out, provider: prov, license: LICENSES[prov] }, [out]);
-  }),
+  })),
 );
 
 server.registerTool(
