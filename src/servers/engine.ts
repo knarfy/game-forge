@@ -638,7 +638,7 @@ server.registerTool(
     description: `Cinematographer tool: add or replace (by id) a cutscene in a scene. A cutscene is a list of shots: camera from -> to (dolly, pan, crane), duration, field of view, captions per language, a dialogue to play, a sound, fades and an animation on a character. Triggers: start (on level load: intros), area (player enters a radius), event (a dialogue event), manual. Player control is frozen while it plays; Esc skips. Letterbox bars by default. The tool rebuilds the scene and plays the cutscene in a playtest, returning frames from it.
 Shot grammar: establish (wide, high) -> approach (slow dolly) -> close-up on the speaker at eye height (fov 30-40); 2-5 s per shot; no camera inside walls.`,
     inputSchema: {
-      scene: sceneName,
+      scene: z.string().describe("The level the cutscene plays in (a scene_build name, e.g. 'village'), not the cutscene id: the id goes in cutscene.id"),
       cutscene: cutsceneSchema,
       remove: z.boolean().default(false),
       preview: z.boolean().default(true).describe("Play it and capture frames"),
