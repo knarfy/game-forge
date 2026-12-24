@@ -499,7 +499,7 @@ server.registerTool(
 Example: walk to the shopkeeper, press E, screenshot, choose option 1, screenshot.`,
     inputSchema: {
       scene: z.string().optional().describe("res://scenes/x.tscn (default: main scene)"),
-      steps: z.array(z.record(z.string(), z.any())).min(1),
+      steps: z.array(z.record(z.string(), z.any())).min(1).default([{ wait: 30 }, { screenshot: "view" }]).describe("Default: wait 30 frames, then a screenshot from the player"),
       resolution: z.string().default("1280x720"),
       timeout_s: z.number().min(10).max(900).default(180),
       project_dir: projectDir,
