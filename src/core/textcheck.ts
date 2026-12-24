@@ -49,8 +49,8 @@ const LT_LANG: Record<string, string> = { en: "en-US", es: "es", fr: "fr", de: "
 export interface TextItem { where: string; lang: string; text: string; source?: string; speaker?: string }
 export interface TextFinding { where: string; lang: string; severity: "error" | "warning"; rule: string; message: string; text: string; context?: string; suggestions?: string[] }
 
-async function ltCheck(text: string, lang: string, disabled: string[]): Promise<{ message: string; offset: number; length: number; replacements: { value: string }[]; rule: { id: string; issueType: string; category: { id: string } } }[]> {
-  const body = new URLSearchParams({ text, language: LT_LANG[lang] || lang, disabledRules: disabled.join(","), level: "default" });
+async function ltCheck(text: string, lang: string, disabled: string[], variant?: string): Promise<{ message: string; offset: number; length: number; replacements: { value: string }[]; rule: { id: string; issueType: string; category: { id: string } } }[]> {
+  const body = new URLSearchParams({ text, language: variant || LT_LANG[lang] || lang, disabledRules: disabled.join(","), level: "default" });
   const r = await fetch(`${BASE}/check`, { method: "POST", body, headers: { "Content-Type": "application/x-www-form-urlencoded" } });
   if (!r.ok) throw new Error(`LanguageTool ${r.status}: ${await r.text()}`);
   return ((await r.json()) as { matches: never[] }).matches;
@@ -87,7 +87,23 @@ export function collectTexts(root: string, ids?: string[]): TextItem[] {
   return out;
 }
 
-export async function checkTexts(items: TextItem[], o: { grammar: boolean; max_chars: number; expansion: number; glossary?: Record<string, Record<string, string>>; ignore_words?: string[]; disabled_rules?: string[] }) {
+/** Per-project choices that survive between checks: words that are deliberate (slang, regional terms, world vocabulary),
+ *  LanguageTool rules that clash with a character's voice, and the variant of each language (en-GB, es-MX, pt-BR...). */
+export interface TextAccept { words: string[]; rules: string[]; variants: Record<string, string> }
+const acceptFile = (root: string) => path.join(root, ".gameforge", "text_accept.json");
+export function loadAccept(root: string): TextAccept {
+  try { const j = JSON.parse(fs.readFileSync(acceptFile(root), "utf8")); return { words: j.words || [], rules: j.rules || [], variants: j.variants || {} }; } catch { return { words: [], rules: [], variants: {} }; }
+}
+export function saveAccept(root: string, add: Partial<TextAccept>): TextAccept {
+  const a = loadAccept(root);
+  const uniq = (x: string[]) => [...new Set(x.map((s) => s.trim()).filter(Boolean))].sort();
+  const next: TextAccept = { words: uniq([...a.words, ...(add.words || [])]), rules: uniq([...a.rules, ...(add.rules || []).map((r) => r.replace(/^lt:/, ""))]), variants: { ...a.variants, ...(add.variants || {}) } };
+  fs.mkdirSync(path.dirname(acceptFile(root)), { recursive: true });
+  fs.writeFileSync(acceptFile(root), JSON.stringify(next, null, 2) + "\n");
+  return next;
+}
+
+export async function checkTexts(items: TextItem[], o: { grammar: boolean; max_chars: number; expansion: number; glossary?: Record<string, Record<string, string>>; ignore_words?: string[]; disabled_rules?: string[]; variants?: Record<string, string> }) {
   const findings: TextFinding[] = [];
   // length / expansion / punctuation consistency
   for (const it of items) {
@@ -123,15 +139,17 @@ export async function checkTexts(items: TextItem[], o: { grammar: boolean; max_c
   let grammarChecked = 0;
   if (o.grammar) {
     await ensureLanguageTool();
-    const ignore = new Set((o.ignore_words || []).map((w) => w.toLowerCase()));
-    const disabled = ["WHITESPACE_RULE", "UPPERCASE_SENTENCE_START", "EN_QUOTES", "DASH_RULE", ...(o.disabled_rules || [])];
+    // glossary terms and their translations are world vocabulary, never misspellings
+    const gloss = Object.entries(o.glossary || {}).flatMap(([k, v]) => [k, ...Object.values(v)]).flatMap((w) => w.split(/\s+/));
+    const ignore = new Set([...(o.ignore_words || []), ...gloss].map((w) => w.toLowerCase()));
+    const disabled = ["WHITESPACE_RULE", "UPPERCASE_SENTENCE_START", "EN_QUOTES", "DASH_RULE", ...(o.disabled_rules || []).map((r) => r.replace(/^lt:/, ""))];
     // batch per language: one request per line keeps offsets simple and LT is fast locally
     for (const it of items) {
-      const ms = await ltCheck(it.text, it.lang, disabled);
+      const ms = await ltCheck(it.text, it.lang, disabled, o.variants?.[it.lang]);
       grammarChecked++;
       for (const m of ms) {
         const bad = it.text.substr(m.offset, m.length);
-        if (m.rule.issueType === "misspelling" && (ignore.has(bad.toLowerCase()) || /^[A-ZÁÉÍÓÚÑ]/.test(bad))) continue; // names and invented words
+        if (m.rule.issueType === "misspelling" && (ignore.has(bad.toLowerCase()) || /^[A-ZÁÉÍÓÚÑ]/.test(bad))) continue; // names, invented and accepted words
         findings.push({ ...base(it), severity: m.rule.issueType === "misspelling" || m.rule.category.id === "GRAMMAR" ? "error" : "warning", rule: `lt:${m.rule.id}`, message: `${m.message} ("${bad}")`, suggestions: m.replacements.slice(0, 3).map((r) => r.value) });
       }
     }

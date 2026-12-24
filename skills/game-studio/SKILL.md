@@ -68,6 +68,7 @@ Write docs/10_asset_list.md yourself after the art bible and audio plan exist: s
 ## 2. Gates (every phase)
 - Read the deliverable yourself. If it is vague, generic, missing numbers, or breaks the quality bar, send it back to the same agent with a list of concrete fixes. Do not fix it silently yourself.
 - Run `quality_audit` after narrative, art, audio, levels, build and QA, and `text_check` after narrative and UI. Errors must be zero before moving on; warnings need a reason to stay.
+- `text_check` false alarms on deliberate voice (regional slang, period words, British spelling) are not a reason to skip the gate: accept them once with `ignore_words` / `disabled_rules` / `variants` and `accept:true`, with the reason in docs/16_glossary.md. Real mistakes (missing accents, agreement) are fixed.
 - Ask gf-creative-director for a review at two points: after the art bible plus first characters, and after the first playable scene.
 - Look at images yourself (previews, concept art, screenshots). If a character looks like a primitive or a mannequin, or an environment is empty or grey, reject it.
 

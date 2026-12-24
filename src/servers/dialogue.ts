@@ -6,7 +6,7 @@ import { projectRoot, loadConfig, assetDir, registerAsset, slug, LICENSES, write
 import { dialoguePath, loadDialogue, listDialogues, validateDialogue, toScript, type Dialogue } from "../core/dialogue.js";
 import { speakVerified } from "../core/providers.js";
 import { exportDialogues } from "../core/engine.js";
-import { collectTexts, checkTexts } from "../core/textcheck.js";
+import { collectTexts, checkTexts, loadAccept, saveAccept } from "../core/textcheck.js";
 import { addonStatus, startInstall } from "../core/addons.js";
 
 const server = createServer(
@@ -185,19 +185,25 @@ Names and invented words: capitalised words are skipped by the speller; add othe
       max_chars: z.number().int().default(180).describe("Longest line the dialogue box shows comfortably"),
       expansion: z.number().default(1.45).describe("Warn when a translation is longer than this ratio of the source"),
       glossary: z.record(z.string(), z.record(z.string(), z.string())).optional().describe('World terms and their fixed translation, e.g. {"ferry": {"es": "transbordador"}}'),
-      ignore_words: z.array(z.string()).optional(),
+      ignore_words: z.array(z.string()).optional().describe("Deliberate words (slang, regional or period terms, world vocabulary) not to flag as misspellings"),
+      variants: z.record(z.string(), z.string()).optional().describe('Language variant per game language, e.g. {"en":"en-GB","es":"es","pt":"pt-BR"} (default en-US)'),
+      accept: z.boolean().default(false).describe("Save ignore_words, disabled_rules and variants in .gameforge/text_accept.json so every later check (localization, QA) uses them. Accept only real stylistic choices, each with a reason in docs/16_glossary.md"),
       disabled_rules: z.array(z.string()).optional().describe("LanguageTool rule ids to skip (stylistic choices of a character's voice)"),
       max_findings: z.number().int().default(150),
       project_dir: z.string().optional(),
     },
   },
-  safe(async ({ dialogues, texts, grammar, max_chars, expansion, glossary, ignore_words, disabled_rules, max_findings, project_dir }) => {
+  safe(async ({ dialogues, texts, grammar, max_chars, expansion, glossary, ignore_words, disabled_rules, variants, accept, max_findings, project_dir }) => {
     const root = projectRoot(project_dir);
+    const saved = accept ? saveAccept(root, { words: ignore_words, rules: disabled_rules, variants }) : loadAccept(root);
+    ignore_words = [...new Set([...(ignore_words || []), ...saved.words])];
+    disabled_rules = [...new Set([...(disabled_rules || []), ...saved.rules])];
+    variants = { ...saved.variants, ...(variants || {}) };
     const items = [...collectTexts(root, dialogues), ...(texts || []).map((t, i) => ({ where: t.where || `text ${i + 1}`, lang: t.lang, text: t.text, source: t.source }))];
     if (!items.length) throw new Error("No texts found: write dialogues first (dialogue_save) or pass texts.");
-    const r = await checkTexts(items, { grammar, max_chars, expansion, glossary, ignore_words, disabled_rules });
+    const r = await checkTexts(items, { grammar, max_chars, expansion, glossary, ignore_words, disabled_rules, variants });
     const sorted = [...r.findings].sort((a, b) => (a.severity === b.severity ? 0 : a.severity === "error" ? -1 : 1));
-    return textResult({ passed: r.errors === 0, ...r, findings: sorted.slice(0, max_findings), truncated: Math.max(0, sorted.length - max_findings) });
+    return textResult({ passed: r.errors === 0, accepted: saved, ...r, findings: sorted.slice(0, max_findings), truncated: Math.max(0, sorted.length - max_findings) });
   }),
 );
 

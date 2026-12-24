@@ -234,7 +234,7 @@ const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 /** Stem a word for loose matching across singular/plural and en/es spelling ("zombis" ~ "zombie", "zombies"). */
 const stem = (w: string) => { const f = fold(w); return f.length > 5 ? f.replace(/(es|s)$/, "") : f; };
 const STOP = new Set("the and with that this from for you your una uno unos unas los las del con que por para como pero sin sobre must have tiene tienen debe juego game player jugador where donde can puede".split(" "));
-const FORBID = /\b(no|not|never|avoid|without|banned|ban|forbidden|don't|do not|exclude[ds]?|nunca|evitar|evita|prohibid[oa]s?|sin|jam[aá]s|excluid[oa]s?|nada de)\b/i;
+const FORBID = /\b(no|not|never|avoid|avoids|without|banned|bans?|forbid|forbids|forbidden|prohibits?|rules? out|ruled out|don't|do not|exclude[ds]?|exclusions?|nunca|evitar|evita|prohib[eí][a-z]*|sin|jam[aá]s|excluid[oa]s?|excluye[n]?|exclusi[oó]n|nada de)\b/i;
 
 function termRegex(term: string): RegExp | null {
   const words = fold(term).split(/[^a-z0-9ñ]+/).filter((w) => w.length >= 4 && !STOP.has(w));
