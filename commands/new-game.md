@@ -1,5 +1,5 @@
 ---
-description: Create a professional game from scratch with the Game Forge studio agents (research, concept, design, narrative, art, storyboard, audio, 3D, levels, code, beta testing, release). Optional argument: engine, genre or any wishes.
+description: "Create a professional game from scratch with the Game Forge studio agents (research, concept, design, narrative, art, storyboard, audio, 3D, levels, code, beta testing, release). Optional argument: engine, genre or any wishes."
 argument-hint: "[engine] [wishes]"
 ---
 

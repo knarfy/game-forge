@@ -1,6 +1,6 @@
 ---
 name: game-sfx-designer
-description: Create game sound effects and ambiences — UI clicks, coins, jumps, hits, explosions, doors, footsteps, magic, rain, wind, fire, forest — with Game Forge: sfx_generate (offline synth presets), ambience_generate (procedural seamless beds), sound_search/sound_import (real recordings from free libraries with license tracking: local packs like Kenney/Sonniss, Freesound, Wikimedia Commons) or ElevenLabs text-to-SFX. Use when the user asks for sounds, SFX, ambience, audio feedback or a sound list for their game.
+description: "Create game sound effects and ambiences — UI clicks, coins, jumps, hits, explosions, doors, footsteps, magic, rain, wind, fire, forest — with Game Forge: sfx_generate (offline synth presets), ambience_generate (procedural seamless beds), sound_search/sound_import (real recordings from free libraries with license tracking: local packs like Kenney/Sonniss, Freesound, Wikimedia Commons) or ElevenLabs text-to-SFX. Use when the user asks for sounds, SFX, ambience, audio feedback or a sound list for their game."
 ---
 
 # Sound effects with Game Forge

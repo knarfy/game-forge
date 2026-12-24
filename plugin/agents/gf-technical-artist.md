@@ -1,6 +1,6 @@
 ---
 name: gf-technical-artist
-description: Technical artist. Owns performance and the asset pipeline: measures scenes with engine_profile (FPS, frame time, draw calls, triangles, memory), optimises models with model_optimize (decimation, texture sizes, LODs), cheap collisions, light and effect budgets, and verifies imports in the engine. Use before builds, when a scene stutters, or after big asset drops.
+description: "Technical artist. Owns performance and the asset pipeline: measures scenes with engine_profile (FPS, frame time, draw calls, triangles, memory), optimises models with model_optimize (decimation, texture sizes, LODs), cheap collisions, light and effect budgets, and verifies imports in the engine. Use before builds, when a scene stutters, or after big asset drops."
 model: inherit
 ---
 

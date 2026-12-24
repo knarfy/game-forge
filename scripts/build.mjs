@@ -39,7 +39,31 @@ function copyDir(src, dst) {
   }
 }
 
+/** Claude Code silently ignores an agent, skill or command whose YAML frontmatter does not parse.
+ *  Catch the usual cause (an unquoted value containing ": " or starting with a YAML indicator) at build time. */
+function checkFrontmatter() {
+  const files = [];
+  for (const d of ["agents", "commands"]) for (const f of fs.readdirSync(path.join(root, d))) if (f.endsWith(".md")) files.push(path.join(d, f));
+  for (const d of fs.readdirSync(path.join(root, "skills"))) if (fs.existsSync(path.join(root, "skills", d, "SKILL.md"))) files.push(path.join("skills", d, "SKILL.md"));
+  const bad = [];
+  for (const f of files) {
+    const txt = fs.readFileSync(path.join(root, f), "utf8");
+    const m = txt.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+    if (!m) { bad.push(`${f}: no frontmatter`); continue; }
+    if (!/^description:/m.test(m[1])) bad.push(`${f}: no description`);
+    for (const ln of m[1].split(/\r?\n/)) {
+      const kv = ln.match(/^([\w-]+):\s*(.*)$/);
+      if (!kv || !kv[2]) continue;
+      const v = kv[2];
+      if (/^["']/.test(v)) continue;
+      if (/: |\s#/.test(v) || /^[&*!|>%@`{[\]]/.test(v)) bad.push(`${f}: "${kv[1]}" must be quoted (contains ": ", " #" or starts with a YAML indicator)`);
+    }
+  }
+  if (bad.length) { console.error("Invalid frontmatter:\n  " + bad.join("\n  ")); process.exit(1); }
+}
+
 function assemble() {
+  checkFrontmatter();
   copyDir(path.join(root, "python"), path.join(root, "dist/python"));
   copyDir(path.join(root, "skills"), path.join(root, "dist/skills"));
   for (const d of ["agents", "commands"]) {

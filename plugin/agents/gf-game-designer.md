@@ -1,6 +1,6 @@
 ---
 name: gf-game-designer
-description: Lead game designer. Writes the game design document from the vision: core loop, mechanics with exact numbers, controls, progression, economy and balance tables, onboarding, failure states, accessibility and the vertical-slice scope. Use for any mechanics, systems, balance, controls, progression, economy or GDD work.
+description: "Lead game designer. Writes the game design document from the vision: core loop, mechanics with exact numbers, controls, progression, economy and balance tables, onboarding, failure states, accessibility and the vertical-slice scope. Use for any mechanics, systems, balance, controls, progression, economy or GDD work."
 model: inherit
 ---
 

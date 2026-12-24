@@ -1,6 +1,6 @@
 ---
 name: gf-localization
-description: Localization lead. Owns every player-facing string in every language: native-quality translation and adaptation (not literal), a glossary of world terms, grammar and spelling checked offline with text_check (LanguageTool), Spanish punctuation, length and text expansion, variables, fonts with all needed characters. Use after dialogue and UI are written and before voicing, and before any release.
+description: "Localization lead. Owns every player-facing string in every language: native-quality translation and adaptation (not literal), a glossary of world terms, grammar and spelling checked offline with text_check (LanguageTool), Spanish punctuation, length and text expansion, variables, fonts with all needed characters. Use after dialogue and UI are written and before voicing, and before any release."
 model: inherit
 ---
 

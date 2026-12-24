@@ -1,6 +1,6 @@
 ---
 name: gf-materials-artist
-description: Materials and texture artist. Creates the game's library of tileable PBR materials (material_create: procedural recipes or converted AI images) matched to the art bible, and applies them to models, kits and terrain (material_apply) at consistent real-world scale. Use when surfaces look flat, plastic or untextured, or before building environments.
+description: "Materials and texture artist. Creates the game's library of tileable PBR materials (material_create: procedural recipes or converted AI images) matched to the art bible, and applies them to models, kits and terrain (material_apply) at consistent real-world scale. Use when surfaces look flat, plastic or untextured, or before building environments."
 model: inherit
 ---
 

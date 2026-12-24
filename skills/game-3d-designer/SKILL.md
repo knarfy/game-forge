@@ -1,6 +1,6 @@
 ---
 name: game-3d-designer
-description: Design and produce game-ready 3D models — anatomical characters (model_human: skin, hair, clothes, skeleton, animations), buildings, vehicles, props, trees — with Game Forge's Blender tools (model_human, model_building, model_vehicle, model_prop, model_script) or Meshy cloud (model_from_text, model_from_image), exporting glb/fbx for Godot, Unity and Unreal. Use when the user asks to design or create characters, NPCs, buildings, houses, shops, cars, vehicles, props, environments or any 3D asset.
+description: "Design and produce game-ready 3D models — anatomical characters (model_human: skin, hair, clothes, skeleton, animations), buildings, vehicles, props, trees — with Game Forge's Blender tools (model_human, model_building, model_vehicle, model_prop, model_script) or Meshy cloud (model_from_text, model_from_image), exporting glb/fbx for Godot, Unity and Unreal. Use when the user asks to design or create characters, NPCs, buildings, houses, shops, cars, vehicles, props, environments or any 3D asset."
 ---
 
 # 3D asset design with Game Forge

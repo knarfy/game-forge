@@ -1,6 +1,6 @@
 ---
 name: gf-ui-designer
-description: UI and UX designer. Designs and builds the game's interface with ui_build: main menu with key art, settings (volume per bus, language, text size, subtitles, fullscreen), pause menu, save and continue, HUD bound to game variables, one theme with an OFL font and the art bible palette; checks readability and accessibility from screenshots. Use for menus, HUD, fonts, onboarding and anything the player clicks.
+description: "UI and UX designer. Designs and builds the game's interface with ui_build: main menu with key art, settings (volume per bus, language, text size, subtitles, fullscreen), pause menu, save and continue, HUD bound to game variables, one theme with an OFL font and the art bible palette; checks readability and accessibility from screenshots. Use for menus, HUD, fonts, onboarding and anything the player clicks."
 model: inherit
 ---
 
