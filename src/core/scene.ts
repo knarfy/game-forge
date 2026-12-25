@@ -30,7 +30,7 @@ export interface SceneSpec {
 }
 
 /** Godot's shutdown noise in headless runs — not project errors. */
-export const GODOT_BENIGN = /leaked at exit|still in use at exit|ObjectDB instances leaked|resources still in use|Pages in use exist at exit|RID allocations of type|was freed while still in use/i;
+export const GODOT_BENIGN = /leaked at exit|still in use at exit|ObjectDB instances leaked|resources still in use|Pages in use exist at exit|RID allocations of type|was freed while still in use|were never freed/i;
 
 export function godotErrors(text: string): string[] {
   return [...new Set(text.split(/\r?\n/).filter((l) => /SCRIPT ERROR|Parse Error|^ERROR:|USER ERROR|GF_FAIL|GF_BUILD_FAIL/i.test(l.trim()) && !GODOT_BENIGN.test(l)))];
