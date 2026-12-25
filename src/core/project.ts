@@ -177,7 +177,8 @@ export function readManifest(root: string): ManifestEntry[] {
   if (!fs.existsSync(p)) return [];
   const raw = fs.readFileSync(p, "utf8");
   try {
-    return JSON.parse(raw).assets || [];
+    // entries whose file was deleted (scratch models, replaced takes) are dropped here; the next registerAsset writes the pruned list
+    return ((JSON.parse(raw).assets || []) as ManifestEntry[]).filter((e) => !e.path || fs.existsSync(path.join(root, e.path)));
   } catch (e) {
     // Never silently treat a corrupt manifest as empty (the next write would wipe it): keep a copy and fail loudly.
     fs.copyFileSync(p, p + ".corrupt");

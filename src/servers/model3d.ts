@@ -53,7 +53,8 @@ async function runBlender(root: string, name: string, job: BlenderJob & { materi
 async function generate(root: string, name: string, job: BlenderJob, provider: string, description: string) {
   const { base, result } = await runBlender(root, name, job);
   const main = result.files?.glb || result.files?.fbx || result.files?.blend;
-  if (main) registerAsset(root, { absPath: main, type: "model", name, provider, prompt: description, params: job.params ?? { script: job.script?.slice(0, 4000) }, license: LICENSES[provider] ?? LICENSES.blender, extra: { files: result.files, stats: result.stats } });
+  // names starting with "_" are scratch (inspection, experiments): not registered, so never imported or credited
+  if (main && !name.startsWith("_")) registerAsset(root, { absPath: main, type: "model", name, provider, prompt: description, params: job.params ?? { script: job.script?.slice(0, 4000) }, license: LICENSES[provider] ?? LICENSES.blender, extra: { files: result.files, stats: result.stats } });
   return textResult({ ok: true, files: result.files, stats: result.stats, preview: result.preview, next: "Look at the preview. To refine, call model_script with base set to this name and Python that edits the scene (objects are joined; use bpy.data.objects[...])." }, result.preview ? [result.preview] : []);
 }
 
@@ -258,7 +259,7 @@ SHAPED MODELLING (use these, not stacks of primitives): lathe(name,[(radius,z),.
 Basics: mat(name, '#hex', metallic, roughness, emission='#hex'), box(name,(sx,sy,sz),(x,y,z),material,bevel,rot=(rx,ry,rz deg)), cylinder(name,radius,depth,loc,material,verts,rot,radius_top), cone, sphere(name,r,loc,material,scale=(..)), hemisphere, wedge (gable roof), pyramid_roof, tapered_box(name,bottom=(w,d),top=(w,d),height,loc), mesh_from(name,verts,faces,loc,material), text_mesh, join(objs,name), parent_all(children,parent), mirror_x(obj), array_x(fn,count,spacing), smooth/flat(obj), vgroup(obj,bone),
 generators make_building/make_vehicle/make_character/make_tree/make_prop(**params) you can call then modify. Also bpy, math, Vector, Matrix, Euler.
 BLENDER 5 API: Action.fcurves no longer exists (layered actions). Use action_fcurves(act), action_keyframes(act), bone_fcurves(act,'hand.R') and set_action(obj,act) instead of act.fcurves / animation_data.action. Prefer mesh.color_attributes over the old vertex_colors.
-Rules: meters, Z up, front = -Y, ground at z=0; parts must touch or interlock (nothing floating); a handle is one pipe, not a ring of spheres; food, cloth and organic shapes are lathe/pipe/wear, not balls; use distinct materials; join parts that move together. With base=<existing model name> the saved .blend is opened first so you can edit it (e.g. bpy.data.objects['shop']).`,
+Rules: meters, Z up, front = -Y, ground at z=0; parts must touch or interlock (nothing floating); a handle is one pipe, not a ring of spheres; food, cloth and organic shapes are lathe/pipe/wear, not balls; use distinct materials; join parts that move together. With base=<existing model name> the saved .blend is opened first so you can edit it (e.g. bpy.data.objects['shop']). A name starting with _ (e.g. _inspect_office) is scratch: use it for inspection or experiments; it is not added to the asset manifest, imported or credited. Delete scratch folders when done.`,
     inputSchema: {
       name: z.string().describe("Output model name (can equal base to overwrite)"),
       script: z.string().describe("Python code"),
