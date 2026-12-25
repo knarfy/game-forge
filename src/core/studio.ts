@@ -405,8 +405,16 @@ export async function exportGame(root: string, o: { platform: "windows" | "linux
   const edir = engineDir(root, cfg);
   if (!engineProjectExists(cfg.engine, edir)) throw new Error(`No ${cfg.engine} project at ${edir}.`);
   const tools = detectTools(cfg);
-  const gameName = cfg.name || "Game";
-  const fileBase = gameName.replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "_") || "Game";
+  // the title the studio chose lives in the engine project (Godot config/name, Unity productName); the config name may still be the folder name
+  const engineTitle = (() => {
+    try {
+      if (cfg.engine === "godot") return /^config\/name="([^"]+)"/m.exec(fs.readFileSync(path.join(edir, "project.godot"), "utf8"))?.[1];
+      if (cfg.engine === "unity") return /productName:\s*(.+)/.exec(fs.readFileSync(path.join(edir, "ProjectSettings", "ProjectSettings.asset"), "utf8"))?.[1]?.trim();
+    } catch { /* fall back */ }
+    return undefined;
+  })();
+  const gameName = engineTitle || cfg.name || "Game";
+  const fileBase = gameName.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "_") || "Game";
   const outDir = path.resolve(root, o.out_dir || path.join("build", o.platform));
   fs.mkdirSync(outDir, { recursive: true });
   if (cfg.engine === "godot") {
