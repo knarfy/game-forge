@@ -143,7 +143,8 @@ export function auditProject(root: string): { findings: Finding[]; summary: Reco
       for (const o of prims) if (CHARACTER_WORD.test(o.name || "")) findings.push({ severity: "error", rule: "primitive-character", file: rel(root, f), detail: `"${o.name}" is a ${o.primitive} standing in for a character` });
       const models = objs.filter((o) => o.model).length;
       if (prims.length > 0 && prims.length > models) findings.push({ severity: "warning", rule: "greybox-scene", file: rel(root, f), detail: `${prims.length} primitive shapes vs ${models} real models; replace blockout shapes with modelled assets` });
-      if ((s.npcs || []).length === 0 && models < 6) findings.push({ severity: "warning", rule: "empty-scene", file: rel(root, f), detail: `only ${models} models and no NPCs: dress the set (props, vegetation, lights, life)` });
+      const cutsceneStage = !s.player && (s.cutscenes || []).length > 0; // a staged camera sequence is sparse on purpose
+      if (!cutsceneStage && (s.npcs || []).length === 0 && models < 6) findings.push({ severity: "warning", rule: "empty-scene", file: rel(root, f), detail: `only ${models} models and no NPCs: dress the set (props, vegetation, lights, life)` });
     } catch { /* not a spec */ }
   }
   checked.scenes = specs.length;
