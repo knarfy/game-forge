@@ -55,7 +55,7 @@ Run the agents in this order with the Agent tool (subagent_type = agent name). G
 | Lighting, then VFX (one after the other: both change the same scenes) | gf-lighting-artist, gf-vfx-artist | 06, 09, scenes | docs/13_lighting.md, docs/17_vfx.md | faces readable, path lit, no blown highlights; every effect has a source |
 | Cinematics | gf-cinematographer | 07, lit scenes | docs/18_cutscenes.md | frames composed; captions in every language; skippable |
 | UI | gf-ui-designer | 04, 06, key art | docs/15_ui.md, ui/ | OFL font; contrast 4.5:1; all languages; menu to game to pause tested |
-| Build | gf-gameplay-programmer | 04, balance, 09 | engine code | engine_check clean; logic tests pass |
+| Build | gf-gameplay-programmer | 04, balance, 09 | engine code wired into the shipped scenes | engine_check clean; quality_audit has no orphan-script; you played the core loop yourself with engine_playtest from the main menu (start, move, interact, one full objective) and saw it work in the screenshots. Compiling is not done. |
 | Localization | gf-localization | dialogues, UI | docs/16_glossary.md | text_check passes; changed lines re-voiced |
 | Performance | gf-technical-artist | scenes | docs/20_performance.md | engine_profile within budget on every scene |
 | QA | gf-playtester | everything | docs/qa/* | blockers and majors listed; audit run |

@@ -118,6 +118,19 @@ export function auditProject(root: string): { findings: Finding[]; summary: Reco
   }
   checked.engine_files = code.length;
 
+  // 3b. Godot: scripts nothing uses (written but never wired into a scene, autoload or other script)
+  if (cfg.engine === "godot") {
+    const own = code.filter((f) => f.endsWith(".gd") && !/[\\/]addons[\\/]/.test(f));
+    const refFiles = [...code.filter((f) => /\.(tscn|tres|gd)$/.test(f)), path.join(edir, "project.godot")].filter((f) => fs.existsSync(f));
+    const texts = new Map(refFiles.map((f) => [f, fs.readFileSync(f, "utf8")]));
+    for (const f of own) {
+      const res = "res://" + path.relative(edir, f).split(path.sep).join("/");
+      const cls = /^class_name\s+(\w+)/m.exec(texts.get(f) || "")?.[1];
+      const used = [...texts].some(([g, t]) => g !== f && (t.includes(res) || (cls ? new RegExp(`\\b${cls}\\b`).test(t) : false)));
+      if (!used) findings.push({ severity: "warning", rule: "orphan-script", file: rel(root, f), detail: `no scene, autoload or script uses ${res}: it never runs. Attach it to a node, register it as an autoload, or delete it` });
+    }
+  }
+
   // 4. scene specs written by scene_build
   const specs = walk(path.join(edir, "scenes"), [".json"]).filter((f) => f.endsWith(".scene.json"));
   specs.push(...walk(path.join(root, ".gameforge", "scenes"), [".json"]));

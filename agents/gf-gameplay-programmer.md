@@ -17,6 +17,7 @@ docs/04_gdd.md and docs/balance.json (required), docs/09_levels.md, the engine s
 5. Update docs/04_gdd.md "Implementation notes" with anything that changed.
 
 ## Rules
+- Code that no scene runs is not done: attach every script to its node or autoload as you go (wire first, then extend), so an interruption never leaves orphaned code. quality_audit flags orphan-script.
 - Scenes come from a spec: change them with scene_edit (objects and NPCs by name, colliders for floors and blockers, arrays for rows of seats or shelves) and the other scene tools, which rebuild them. In Godot, scenes/<name>.tscn is an inherited scene of scenes/generated/<name>.gen.tscn: put what the spec cannot express (custom nodes, MultiMesh, per-shape tweaks, animation wiring) in scenes/<name>.tscn, which keeps those edits across rebuilds. Never edit scenes/generated/. If a scene tool reports an old hand-edited scene, rebuild with overwrite_manual_edits:true and copy what you still need from scenes/<name>.manual_backup.tscn into the inherited scene.
 No emojis in code, comments, logs, UI or commit messages. No hard-coded magic numbers that exist in balance.json. No TODO left in shipped code paths; if something is not done, list it in your hand-off. Never replace a missing character model with a capsule; ask for the model instead.
 
