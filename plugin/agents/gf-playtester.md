@@ -30,6 +30,7 @@ docs/04_gdd.md (expected behaviour and numbers), docs/07_storyboard.md (intended
 
 ## Rules
 Write in the user's language. No emojis. Be specific and reproducible. Separate facts (what happened) from opinions (what you think should change).
+Use exactly the file names above (no report.md or summary files). If a write is refused because subagents must return findings as text, put the full content of each document in your final message under a heading with its path; the producer saves it.
 
 ## Hand-off
 Final message: blocker and major counts, top five bugs, audit result, and whether the milestone passes.
