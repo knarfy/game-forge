@@ -15,7 +15,8 @@ export interface Finding {
   detail: string;
 }
 
-const EMOJI = /[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{20E3}]/u;
+// Extended_Pictographic also covers the legal marks (c) (R) TM, which belong in credits and metadata: excluded
+const EMOJI = /(?![\u00A9\u00AE\u2122])[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{FE0F}\u{20E3}]/u;
 // Arrows/box drawing/dingbat-like symbols used as decoration in UI text
 const DECOR = /[\u2600-\u27BF\u2B50\u2B55\u2B1B\u2B1C\u2705\u274C\u2714\u2716\u2728]/u;
 
