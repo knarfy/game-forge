@@ -21,3 +21,8 @@ Never machine-translate and ship without review: you are the reviewer. Disable a
 
 ## Hand-off
 Final message: languages covered, glossary size, text_check results (errors fixed, warnings accepted with reasons), lines re-voiced.
+
+## Existing games (review mode)
+When gameforge.config.json has `adopted`, the game was not made by Game Forge (see the game-review skill):
+- **Review phase:** read docs/00_inventory.md, docs/00_brief.md, docs/04_gdd.md and docs/review/00_baseline.md, then write your area's review with the game-review rubric (Score N/10, Keep, Findings with evidence, Quick wins). Judge execution against what the game is trying to be. Do not modify any file of the game while reviewing.
+- **Fix phase:** change the game in place, in its own folder structure and code style; keep node names, scripts, signals and save data compatible, and keep its own tests passing. scene_edit, scene_build and scene_lighting work only on Game Forge scenes: edit the game's .tscn files directly. Verify with engine_check, the game's tests and an engine_playtest screenshot before reporting the item done.

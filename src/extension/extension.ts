@@ -5,7 +5,8 @@ import os from "node:os";
 import { loadConfig, saveConfig, configPath, DEFAULT_CONFIG, ASSET_DIRS, keysFile, readManifest, getKey, type ManifestEntry, type Engine } from "../core/project.js";
 import { detectTools } from "../core/system.js";
 import { ADDONS, addonStatus, installScript, gfToolsDir } from "../core/addons.js";
-import { registerWizard } from "./wizard.js";
+import { registerWizard, launchStudio } from "./wizard.js";
+import { adoptProject, detectEngineProject } from "../core/adopt.js";
 
 const SERVERS: { id: string; label: string }[] = [
   { id: "engine", label: "Game Forge · Project & Engines" },
@@ -66,6 +67,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("gameforge.checkEnvironment", checkEnvironment),
     vscode.commands.registerCommand("gameforge.installMusicGen", installLocalAI),
     vscode.commands.registerCommand("gameforge.installAudio", installAudioEngines),
+    vscode.commands.registerCommand("gameforge.reviewGame", () => reviewGame(ctx)),
   );
 
   registerWizard(ctx, (root, o) => setupProject(ctx, root, o), () => {
@@ -113,6 +115,29 @@ async function initProject(ctx: vscode.ExtensionContext): Promise<void> {
   vscode.window.showInformationMessage(`Game Forge ready for "${name}" (${engine.label}). Claude Code: .mcp.json, .claude/skills, .claude/agents and /new-game written. Ask the agent to "create the ${engine.label} project" or run "Game Forge: New Game" to describe your game.`);
 }
 
+/** Bring an existing game (made by hand or by another AI) under the studio and start /review-game. */
+async function reviewGame(ctx: vscode.ExtensionContext): Promise<void> {
+  const es = vscode.env.language.toLowerCase().startsWith("es");
+  const root = workspaceRoot();
+  if (!root) { vscode.window.showErrorMessage(es ? "Abre primero la carpeta del juego." : "Open the game's folder first."); return; }
+  const found = detectEngineProject(root);
+  if (!found) { vscode.window.showErrorMessage(es ? "No hay un proyecto de Godot, Unity o Unreal en esta carpeta ni en sus subcarpetas directas." : "No Godot, Unity or Unreal project in this folder or its direct subfolders."); return; }
+  const modes = [
+    { label: es ? "Validar" : "Validate", id: "validate" as const, description: es ? "Solo informe: notas por área y problemas, sin tocar el juego" : "Report only: scores per area and problems, the game is not touched" },
+    { label: es ? "Mejorar" : "Improve", id: "improve" as const, description: es ? "Informe y después arreglos aprobados por ti, en una rama de git" : "Report, then the fixes you approve, on a git branch" },
+    { label: es ? "Terminar" : "Finish", id: "finish" as const, description: es ? "Mejorar y llevarlo hasta un ejecutable y su página de tienda" : "Improve and take it to a build and a store page" },
+  ];
+  const pick = await vscode.window.showQuickPick(modes, { title: es ? `Game Forge: revisar el juego (${found.engine})` : `Game Forge: review the game (${found.engine})` });
+  if (!pick) return;
+  Object.assign(process.env, toolEnv());
+  let r: ReturnType<typeof adoptProject>;
+  try { r = adoptProject(root, { mode: pick.id }); } catch (e) { vscode.window.showErrorMessage(`Game Forge: ${(e as Error).message}`); return; }
+  setupProject(ctx, root, { name: r.name, engine: r.engine, languages: r.languages });
+  if (r.warning) void vscode.window.showWarningMessage(`Game Forge: ${r.warning}`);
+  if (r.git.note) void vscode.window.showWarningMessage(`Game Forge: ${r.git.note}`);
+  await launchStudio(root, `/review-game ${pick.id}`);
+}
+
 /** Config, asset folders, .mcp.json, skills, agents, /new-game and CLAUDE.md for a game folder. Used by Initialize and by the New Game wizard. */
 function setupProject(ctx: vscode.ExtensionContext, root: string, o: { name: string; engine: string; languages: string[] }): void {
   const name = o.name;
@@ -123,7 +148,8 @@ function setupProject(ctx: vscode.ExtensionContext, root: string, o: { name: str
   if (!getKey("openai")) cfg.providers.image = "sdxl";
   Object.assign(process.env, toolEnv());
   const tools = detectTools(cfg);
-  cfg.tools = Object.fromEntries(Object.entries({ blender: tools.blender, godot: tools.godot, unity: tools.unity, unreal: tools.unreal, ffmpeg: tools.ffmpeg, python: tools.python }).filter(([, v]) => !!v)) as GameForgeTools;
+  const keepGodot = cfg.adopted ? cfg.tools?.godot : undefined; // an adopted game keeps the Godot version it was made with
+  cfg.tools = Object.fromEntries(Object.entries({ blender: tools.blender, godot: keepGodot || tools.godot, unity: tools.unity, unreal: tools.unreal, ffmpeg: tools.ffmpeg, python: tools.python }).filter(([, v]) => !!v)) as GameForgeTools;
   saveConfig(root, cfg);
   for (const d of Object.values(ASSET_DIRS)) fs.mkdirSync(path.join(root, cfg.assetsDir, d), { recursive: true });
 
@@ -140,7 +166,9 @@ function setupProject(ctx: vscode.ExtensionContext, root: string, o: { name: str
   copyDir(path.join(ctx.extensionPath, "dist", "agents"), path.join(root, ".claude", "agents"));
   copyDir(path.join(ctx.extensionPath, "dist", "commands"), path.join(root, ".claude", "commands"));
   const claudeMd = path.join(root, "CLAUDE.md");
-  if (!fs.existsSync(claudeMd)) {
+  if (!fs.existsSync(claudeMd) && cfg.adopted) {
+    fs.writeFileSync(claudeMd, `# ${name}\n\nExisting ${cfg.engine} game reviewed with Game Forge (mode: ${cfg.adopted.mode}, languages: ${cfg.languages.join(", ")}).\n\n- The game is the owner's: follow the game-review skill (/review-game). Inventory: docs/00_inventory.md; owner's goals: docs/00_brief.md; findings: docs/review/ and docs/review_report.md.\n- Original state: git commit ${cfg.adopted.original_commit || "(see docs/00_inventory.md)"}${cfg.adopted.branch ? `; changes go on the branch ${cfg.adopted.branch}, one commit per plan item` : ""}. In validate mode nothing in the game changes.\n- Use the Godot binary in gameforge.config.json (same version as the game). Keep the game's own tests and engine_check passing after every change.\n- Edit the game's own scenes and scripts in place (scene_edit/scene_build work only on Game Forge scenes). Game Forge source assets: ${cfg.assetsDir}/.\n- No emojis, no placeholder text, no primitive stand-ins in what you add; run quality_audit before calling anything done.${process.platform === "win32" ? "\n- This is Windows: the Python command is \`python\` (not python3)." : ""}\n`);
+  } else if (!fs.existsSync(claudeMd)) {
     fs.writeFileSync(claudeMd, `# ${name}\n\nGame built with Game Forge (engine: ${cfg.engine}, languages: ${cfg.languages.join(", ")}).\n\n- Config: gameforge.config.json — generated assets: ${cfg.assetsDir}/ (manifest.json) — engine project: ${cfg.engineProjectDir}/\n- The client's brief is docs/00_brief.md (binding decisions; brief_get). Never contradict it.\n- Use the gameforge-* MCP tools and the game-forge skills to create music, voices, SFX, art, 3D models and dialogue, then engine_import_assets.\n- Keep every player-facing text in all languages.\n- To make a whole game, run /new-game (studio agents in .claude/agents, playbook in the game-studio skill). Follow docs/QUALITY_BAR.md: no emojis, no primitive stand-in characters (use model_human), no placeholder text, run quality_audit before calling anything done.\n- Godot scenes: change them with scene_edit and the scene tools; never edit scenes/generated/ (put hand edits in the inherited scenes/<name>.tscn).${process.platform === "win32" ? "\n- This is Windows: the Python command is `python` (not python3); prefer the Game Forge tools to ad-hoc scripts." : ""}\n`);
   }
 }

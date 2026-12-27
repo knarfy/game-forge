@@ -46,6 +46,11 @@
         "icon": "$(rocket)"
       },
       {
+        "command": "gameforge.reviewGame",
+        "title": "Game Forge: Review Existing Game",
+        "icon": "$(checklist)"
+      },
+      {
         "command": "gameforge.initProject",
         "title": "Game Forge: Initialize Game Project"
       },
@@ -92,6 +97,11 @@
       "view/title": [
         {
           "command": "gameforge.newGame",
+          "when": "view == gameforge.assets",
+          "group": "navigation"
+        },
+        {
+          "command": "gameforge.reviewGame",
           "when": "view == gameforge.assets",
           "group": "navigation"
         },
@@ -155,7 +165,8 @@
     "test": "node scripts/build.mjs && node test/smoke.mjs",
     "test:studio": "node test/studio.mjs",
     "package": "node scripts/build.mjs && vsce package --no-dependencies",
-    "test:wizard": "node test/wizard.mjs"
+    "test:wizard": "node test/wizard.mjs",
+    "test:adopt": "node test/adopt.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",

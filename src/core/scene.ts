@@ -4,6 +4,7 @@ import path from "node:path";
 import { loadConfig, type GameForgeConfig } from "./project.js";
 import { detectTools, requireTool, run } from "./system.js";
 import { engineDir, engineProjectExists, findUProject, installRuntime, godotImport } from "./engine.js";
+import { GODOT_PLAYTEST } from "./templates_godot.js";
 
 type V3 = [number, number, number];
 interface Placed { position?: V3; rotation_y?: number; rotation?: V3; scale?: number | V3 }
@@ -172,7 +173,23 @@ export async function playtestGodot(root: string, o: { scene?: string; steps: Re
   if (cfg.engine !== "godot") throw new Error("engine_playtest currently drives Godot projects. For Unity use scene_build's preview image; for Unreal open the level with engine_open.");
   const edir = engineDir(root, cfg);
   const g = requireTool(detectTools(cfg), "godot", "Godot not found");
-  installRuntime(root, cfg);
+  // An adopted game gets only the playtest driver, removed afterwards: reviewing must not leave files in it.
+  const driver = path.join(edir, "addons", "gameforge", "gf_playtest.gd");
+  const foreign = !!cfg.adopted && !fs.existsSync(path.join(edir, "addons", "gameforge", "gf_dialogue.gd"));
+  const hadDriver = fs.existsSync(driver);
+  if (foreign) { fs.mkdirSync(path.dirname(driver), { recursive: true }); fs.writeFileSync(driver, GODOT_PLAYTEST); }
+  else installRuntime(root, cfg);
+  try {
+    return await runPlaytest(root, g, edir, o);
+  } finally {
+    if (foreign && !hadDriver) {
+      for (const f of [driver, driver + ".uid"]) fs.rmSync(f, { force: true });
+      for (const d of [path.dirname(driver), path.dirname(path.dirname(driver))]) { try { fs.rmdirSync(d); } catch { /* not empty */ } }
+    }
+  }
+}
+
+async function runPlaytest(root: string, g: string, edir: string, o: { scene?: string; steps: Record<string, unknown>[]; resolution: string; timeoutS: number }): Promise<PlaytestResult> {
   const outDir = path.join(root, ".gameforge", "playtest", new Date().toISOString().replace(/[:.]/g, "-"));
   fs.mkdirSync(outDir, { recursive: true });
   const stepsFile = path.join(outDir, "steps.json");

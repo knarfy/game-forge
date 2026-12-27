@@ -9,6 +9,7 @@ import { auditProject, studioStatus } from "../core/audit.js";
 import { QUESTIONS, STEPS, DECIDE, normalizeBrief, saveBrief, loadBrief, briefMarkdown, briefSummary } from "../core/brief.js";
 import { patchScene, scatterObjects, buildUi, exportGame, LIGHTING_PRESETS, listScenes, loadSpec } from "../core/studio.js";
 import { createEngineProject, importAssets, engineDir, engineProjectExists, findUProject, installRuntime, manifestSummary } from "../core/engine.js";
+import { adoptProject } from "../core/adopt.js";
 
 const GODOT_CHECKER = `extends SceneTree
 func _scan(dir: String, out: Array) -> void:
@@ -169,6 +170,24 @@ server.registerTool(
 );
 
 server.registerTool(
+  "project_adopt",
+  {
+    title: "Adopt an existing game (review, validate or finish it)",
+    description: `Bring a game that Game Forge did not create (made by hand or by another AI) under the studio, without changing the game itself:
+detects Godot / Unity / Unreal and the engine version (Godot: picks the matching Godot binary so the project is not silently upgraded), takes an inventory (scenes, scripts, assets, languages, localization, primitive meshes vs models, floating labels, tests, TODOs), snapshots it in git (new repo with the original state, or checks the existing one) and in improve/finish mode works on the branch gameforge/mejoras.
+Writes gameforge.config.json, docs/00_inventory.md and .gameforge/inventory.json. studio_status then follows the review pipeline (game-review skill).
+mode: validate = review only, the game is not modified; improve = review, then fix what the owner approves; finish = improve and take it to a release build.`,
+    inputSchema: {
+      mode: z.enum(["validate", "improve", "finish"]).default("validate"),
+      name: z.string().optional().describe("Title; default: the one in the engine project"),
+      languages: z.array(z.string()).optional().describe("Languages the game must ship in; default: the ones detected in its texts"),
+      project_dir: projectDir,
+    },
+  },
+  safe(async ({ mode, name, languages, project_dir }) => textResult(adoptProject(projectRoot(project_dir), { mode, name, languages }))),
+);
+
+server.registerTool(
   "engine_status",
   {
     title: "Project & tools status",
@@ -284,7 +303,18 @@ server.registerTool(
       const out = (r.stdout + "\n" + r.stderr + "\n" + c.stdout + "\n" + c.stderr).split(/\r?\n/);
       const errors = [...new Set(out.filter((l) => /SCRIPT ERROR|Parse Error|ERROR:|GF_FAIL/i.test(l) && !/gameforge_check/.test(l) && !BENIGN.test(l)))];
       const checked = /GF_CHECKED (\d+)/.exec(c.stdout)?.[1];
-      return textResult({ ok: errors.length === 0, scriptsChecked: checked ? +checked : undefined, errors: errors.slice(0, 60) });
+      // "referenced non-existent resource" for a file that exists = a load cycle (a script preloading the scene that uses it)
+      const hints: string[] = [];
+      for (const e of errors) {
+        const m = /res:\/\/(\S+?) - Parse Error: \[ext_resource\] referenced non-existent resource at: res:\/\/(\S+)/.exec(e) || /(\S+\.tscn):\d+ - Parse Error: \[ext_resource\] referenced non-existent resource at: res:\/\/(\S+)/.exec(e);
+        if (!m) continue;
+        const scene = m[1].replace(/^res:\/\//, "").replace(/:\d+$/, "");
+        const target = m[2];
+        if (!fs.existsSync(path.join(dir, target))) continue;
+        const src = target.endsWith(".gd") ? fs.readFileSync(path.join(dir, target), "utf8") : "";
+        hints.push(src.includes(scene) ? `Load cycle: ${target} preloads ${scene}, which uses ${target}. It works only while the scene is loaded first; replace preload() with load() at runtime or move the shared data to its own resource.` : `${target} exists: ${scene} hit it during a load cycle (two resources preloading each other). Break the cycle with load() at runtime.`);
+      }
+      return textResult({ ok: errors.length === 0, scriptsChecked: checked ? +checked : undefined, errors: errors.slice(0, 60), hints: hints.length ? hints : undefined });
     }
     if (cfg.engine === "unity") {
       const u = requireTool(tools, "unity", "Unity not found");
@@ -520,7 +550,8 @@ server.registerTool(
   {
     title: "Playtest the game (Godot) with screenshots",
     description: `Run the game in a real window, replay inputs and return screenshots you can inspect, plus probe values. Steps (in order):
-{"wait": frames} · {"hold": "W", "frames": 60} (key names: W, A, S, D, E, Space, Shift, Up...) · {"tap": "E"} · {"walk_to": "Marta"} (node name; or [x,y,z]) · {"choose": 1} (dialogue choice number) · {"set": {"gold": 25}} (game variables for dialogue conditions) · {"screenshot": "name"} · {"probe": "dialogue_text()"} (expression; helpers: player(), dialogue_box(), dialogue_text(), node("Name")).
+{"wait": frames} · {"hold": "W", "frames": 60} (key names: W, A, S, D, E, Space, Shift, Up...) · {"tap": "E"} · {"action": "interact", "frames": 30} (press one of the game's own input actions) · {"walk_to": "Marta"} (node name; or [x,y,z]) · {"teleport": [x,y,z]} · {"look_at": "Centrifuge"} · {"choose": 1} (dialogue choice number) · {"set": {"gold": 25}} (Game Forge dialogue variables) · {"call": "autoload('GameState').set('credits', 500.0)"} (run an expression for its effect) · {"screenshot": "name"} · {"probe": "dialogue_text()"} (expression; helpers: player(), node("Name"), autoload("Name"), dialogue_box(), dialogue_text()).
+Works on any Godot game, also ones Game Forge did not make: the player is the gf_player/player group or the first CharacterBody; walk_to places a non-Game-Forge player in front of the node and turns it to face it.
 Example: walk to the shopkeeper, press E, screenshot, choose option 1, screenshot.`,
     inputSchema: {
       scene: z.string().optional().describe("res://scenes/x.tscn (default: main scene)"),

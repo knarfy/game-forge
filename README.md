@@ -20,6 +20,7 @@ Y si pides *"hazme un juego"* sin dar ninguna idea, el comando **`/new-game`** p
 
 **Extensión VS Code**: registra los MCP para los agentes de VS Code, añade un panel **Assets** (barra lateral), un **visor 3D** para `.glb` (con animaciones, alambre y giro), y los comandos:
 - `Game Forge: New Game (wizard)`: asistente para empezar un juego (también con el botón de cohete del panel Assets). Ver abajo.
+- `Game Forge: Review Existing Game`: revisa, mejora o termina un juego que ya tienes, hecho a mano o con otra IA (también con el botón de lista del panel Assets). Ver *Revisar un juego existente*.
 - `Game Forge: Initialize Game Project`: crea `gameforge.config.json`, `assets/`, `.mcp.json` y `.claude/skills/` para Claude Code.
 - `Game Forge: Set API Key`: ElevenLabs, OpenAI, Stability y Meshy (se guardan en `~/.gameforge/keys.json`).
 - `Game Forge: Check Environment`: herramientas detectadas.
@@ -39,6 +40,26 @@ El brief es vinculante para el estudio:
 - `quality_audit` avisa si el motor o los idiomas cambian (error), si algo excluido aparece en diálogos o UI (error) o en documentos (aviso), y si falta algún imprescindible en el diseño (aviso).
 
 Si alguien escribe `/new-game` sin brief, el productor hace las mismas preguntas en el chat (como mucho dos rondas, con `brief_questions` y `brief_save`) antes de empezar.
+
+## Revisar un juego existente (`/review-game`)
+
+Para juegos que no ha creado Game Forge: empezados a mano, con otra IA o abandonados a medias. Abre la carpeta del juego y ejecuta `Game Forge: Review Existing Game`, o escribe `/review-game` en Claude Code. Hay tres modos:
+
+| Modo | Qué hace |
+|---|---|
+| Validar | Solo el informe: nota de 0 a 10 por área, problemas con pruebas (archivo y línea, capturas, medidas) y veredicto. El juego no se toca. |
+| Mejorar | El informe y después los arreglos de un plan que apruebas, en la rama de git `gameforge/mejoras`, un commit por arreglo. |
+| Terminar | Mejorar y llevarlo hasta el ejecutable, la página de tienda y los créditos. |
+
+Cómo trabaja:
+1. **`project_adopt`** detecta el motor y su versión (en Godot usa el mismo Godot con el que se hizo, para no actualizar el proyecto sin querer), hace inventario (escenas, scripts, assets, idiomas, primitivas frente a modelos, textos flotantes, tests) y guarda el estado original en git. Todo queda en `docs/00_inventory.md`.
+2. El productor pregunta al dueño qué quiere conservar, qué le molesta y qué significa "terminado" (o decide si se le pide).
+3. **Línea base:** `engine_check`, los tests propios del juego, `quality_audit` y un primer playtest con capturas. `engine_playtest` funciona con cualquier juego de Godot: encuentra al jugador, lo lleva delante de cualquier nodo, pulsa las acciones del propio juego y lee o cambia su estado (`autoload("GameState").credits`). Lo que Game Forge necesita para el playtest se borra al terminar.
+4. El diseñador describe el juego tal como está (`docs/04_gdd.md`) y once especialistas revisan su área sin tocar nada: diseño, narrativa, arte, audio, UI, niveles, código, rendimiento, localización, mercado y beta testers. Cada uno escribe `docs/review/<área>.md` con la misma rúbrica.
+5. `docs/review_report.md` resume las notas, lo que hay que conservar y los diez problemas más importantes.
+6. En los modos Mejorar y Terminar: plan en `docs/review_plan.md`, arreglos uno a uno verificados con tests, `engine_check` y capturas, y una segunda revisión con las notas antes y después.
+
+`quality_audit` añade para estos juegos tres comprobaciones: escenas hechas con primitivas (cajas, cilindros, nodos CSG), demasiado texto flotante en el mundo (Label3D) y juegos que deben salir en varios idiomas con los textos escritos a mano en el código. `engine_check` explica además los ciclos de carga (un script que precarga la escena que lo usa).
 
 ## Estudio de agentes (`/new-game`)
 
