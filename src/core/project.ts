@@ -32,6 +32,8 @@ export interface GameForgeConfig {
   imageModel?: string;
   cast: Record<string, Record<string, VoiceCast>>;
   tools?: Partial<Record<"blender" | "godot" | "unity" | "unreal" | "ffmpeg" | "python", string>>;
+  /** Set when an existing game was brought in with project_adopt (review / validate / finish it). */
+  adopted?: { date: string; mode: "validate" | "improve" | "finish"; engine_version?: string; original_commit?: string; branch?: string };
 }
 
 export const DEFAULT_CONFIG: GameForgeConfig = {

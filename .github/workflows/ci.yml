@@ -39,6 +39,10 @@ jobs:
         shell: bash
         run: node test/wizard.mjs "$RUNNER_TEMP/wizard"
 
+      - name: Test de adopción de un juego existente
+        shell: bash
+        run: node test/adopt.mjs "$RUNNER_TEMP/adopt"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:

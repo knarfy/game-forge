@@ -1190,8 +1190,46 @@ func _probe(expr: String) -> void:
 	var v = e.execute([], self, false)
 	print("GF_PROBE ", expr, " => ", v)
 
+## The player: the gf_player group, a "player"/"Player" group, or the first CharacterBody3D/2D in the scene (any game).
 func player() -> Node:
-	return get_first_node_in_group("gf_player")
+	for g in ["gf_player", "player", "Player"]:
+		var p = get_first_node_in_group(g)
+		if p: return p
+	if current_scene:
+		for cls in ["CharacterBody3D", "CharacterBody2D"]:
+			var found := current_scene.find_children("*", cls, true, false)
+			if found.size() > 0: return found[0]
+	return null
+
+## Global singletons (autoloads) of any game: autoload("GameState").credits
+func autoload(n: String) -> Node:
+	return get_root().get_node_or_null(n)
+
+## Game Forge dialogue state without a hard dependency (the script exists only in Game Forge projects).
+func _gf_state() -> Variant:
+	if not ResourceLoader.exists("res://addons/gameforge/gf_dialogue.gd"):
+		return null
+	return load("res://addons/gameforge/gf_dialogue.gd").state
+
+func _target_pos(target) -> Variant:
+	if typeof(target) == TYPE_STRING:
+		var n = node(target)
+		if n == null or not ("global_position" in n):
+			print("GF_FAIL node not found ", target)
+			return null
+		return n.global_position
+	return Vector3(target[0], target[1], target[2])
+
+## Turn the player (body yaw) and its camera (pitch) to look at a point.
+func _face(p: Node, pos: Vector3) -> void:
+	var cam := get_root().get_camera_3d()
+	var from: Vector3 = cam.global_position if cam else p.global_position
+	var d := pos - from
+	if d.length() < 0.01: return
+	var yaw := atan2(-d.x, -d.z)
+	p.rotation.y = yaw
+	if cam and cam != p:
+		cam.global_rotation = Vector3(atan2(d.y, Vector2(d.x, d.z).length()), yaw, 0.0)
 
 func dialogue_box() -> Node:
 	return get_first_node_in_group("gf_dialogue_box")
@@ -1230,29 +1268,65 @@ func _run() -> void:
 			await _frames(int(s.get("after", 10)))
 		elif s.has("walk_to"):
 			var p = player()
-			var target = s["walk_to"]
-			var pos: Vector3
-			if typeof(target) == TYPE_STRING:
-				var n = node(target)
-				if n == null:
-					print("GF_FAIL walk_to: node not found ", target)
-					continue
-				pos = n.global_position + (p.global_position - n.global_position).normalized() * float(s.get("stop_distance", 1.6))
-			else:
-				pos = Vector3(target[0], target[1], target[2])
+			if p == null:
+				print("GF_FAIL walk_to: no player (group gf_player/player or a CharacterBody)")
+				continue
+			var tp = _target_pos(s["walk_to"])
+			if tp == null: continue
+			var pos: Vector3 = tp
+			if typeof(s["walk_to"]) == TYPE_STRING:
+				pos = tp + (p.global_position - tp).normalized() * float(s.get("stop_distance", 1.6))
+			if not ("auto_target" in p):
+				# not a Game Forge player: place it in front of the target and face it
+				p.global_position = Vector3(pos.x, p.global_position.y, pos.z)
+				_face(p, tp)
+				await _frames(int(s.get("after", 10)))
+				print("GF_WALK teleported pos=", p.global_position)
+				continue
 			p.auto_target = pos
 			var limit := int(s.get("max_frames", 600))
 			while p.auto_target != null and limit > 0:
 				await process_frame
 				limit -= 1
 			print("GF_WALK reached=", p.auto_target == null, " pos=", p.global_position)
+		elif s.has("teleport"):
+			var p = player()
+			var tp = _target_pos(s["teleport"])
+			if p and tp != null:
+				p.global_position = tp
+				await _frames(int(s.get("after", 5)))
+				print("GF_WALK teleported pos=", p.global_position)
+		elif s.has("look_at"):
+			var p = player()
+			var tp = _target_pos(s["look_at"])
+			if p and tp != null:
+				_face(p, tp)
+				await _frames(int(s.get("after", 5)))
+		elif s.has("call"):
+			# run an expression for its side effect: {"call": "autoload('GameState').add_credits(100)"}
+			_probe(String(s["call"]))
+			await _frames(int(s.get("after", 5)))
+		elif s.has("action"):
+			# press an input action of the game by name (its own keys are used): {"action": "interact", "frames": 30}
+			var a := String(s["action"])
+			if not InputMap.has_action(a):
+				print("GF_FAIL unknown input action ", a)
+				continue
+			Input.action_press(a)
+			await _frames(int(s.get("frames", 2)))
+			Input.action_release(a)
+			await _frames(int(s.get("after", 10)))
 		elif s.has("screenshot"):
 			await _shot(String(s["screenshot"]))
 		elif s.has("probe"):
 			_probe(String(s["probe"]))
 		elif s.has("set"):
+			var st = _gf_state()
+			if st == null:
+				print("GF_FAIL set needs Game Forge dialogue; use call/probe with autoload() in other games")
+				continue
 			for k in s["set"]:
-				GFDialogue.state[k] = s["set"][k]
+				st[k] = s["set"][k]
 			print("GF_SET ", s["set"])
 		elif s.has("profile"):
 			var n := int(s["profile"])
@@ -1282,7 +1356,8 @@ func _run() -> void:
 			if cs == null:
 				print("GF_FAIL cutscene not found ", s["cutscene"])
 			else:
-				GFDialogue.state.erase("cutscene_" + String(s["cutscene"]))
+				var st = _gf_state()
+				if st != null: st.erase("cutscene_" + String(s["cutscene"]))
 				cs.play()
 				await _frames(int(s.get("after", 30)))
 				print("GF_CUTSCENE playing=", cs.is_playing())

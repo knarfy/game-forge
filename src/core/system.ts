@@ -88,7 +88,13 @@ function globDirs(base: string, re: RegExp): string[] {
 }
 
 function findGodot(): string | undefined {
+  return findGodotAll()[0] || onPath("godot");
+}
+
+/** Every Godot 4 console binary found in the usual places (plus extra roots), newest first. */
+export function findGodotAll(extraRoots: string[] = []): string[] {
   const roots = [
+    ...extraRoots,
     process.env.GODOT_HOME,
     "C:/Program Files/Godot",
     "C:/Godot",
@@ -112,8 +118,21 @@ function findGodot(): string | undefined {
     }
   };
   for (const r of roots) walk(r, 2);
-  found.sort((a, b) => path.basename(b).localeCompare(path.basename(a), undefined, { numeric: true }));
-  return found[0] || onPath("godot");
+  const uniq = [...new Set(found.map((f) => path.resolve(f)))];
+  uniq.sort((a, b) => path.basename(b).localeCompare(path.basename(a), undefined, { numeric: true }));
+  return uniq;
+}
+
+/** Version "4.3" from a binary name like Godot_v4.3-stable_win64_console.exe. */
+export function godotBinaryVersion(bin: string): string | undefined {
+  return /Godot_v(\d+\.\d+)/i.exec(path.basename(bin))?.[1];
+}
+
+/** The Godot binary matching a project's major.minor version: next to the configured one, in GODOT_HOME or the usual folders.
+ *  Opening a project in a newer Godot silently upgrades it (project.godot, .uid files), so adopted games keep their version. */
+export function godotForVersion(version: string, current?: string): string | undefined {
+  const extra = current ? [path.dirname(path.dirname(current)), path.dirname(current)] : [];
+  return findGodotAll(extra).find((b) => godotBinaryVersion(b) === version);
 }
 
 export interface ToolPaths {

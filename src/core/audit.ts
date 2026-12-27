@@ -108,7 +108,10 @@ export function auditProject(root: string): { findings: Finding[]; summary: Reco
   checked.dialogues = dlgs.length;
 
   // 3. engine project: scripts and scenes (UI strings, emojis, placeholders, primitive characters)
-  const code = walk(edir, [".gd", ".cs", ".py", ".cpp", ".h", ".tscn", ".tres", ".json", ".cfg", ".uxml", ".ini"]).filter((f) => !f.endsWith(".manual_backup.tscn"));
+  // when the game is the root folder (adopted projects), Game Forge's own docs, assets and builds are not game code
+  const notGame = [path.join(root, "docs"), assets, path.join(root, "build"), path.join(root, ".claude")].map((d) => path.resolve(d) + path.sep);
+  const code = walk(edir, [".gd", ".cs", ".py", ".cpp", ".h", ".tscn", ".tres", ".json", ".cfg", ".uxml", ".ini"])
+    .filter((f) => !f.endsWith(".manual_backup.tscn") && !notGame.some((d) => path.resolve(f).startsWith(d)) && path.basename(f) !== "gameforge.config.json");
   for (const f of code) {
     const isScene = /\.(tscn|json|uxml)$/i.test(f);
     scanLines(root, f, findings, { playerFacing: isScene, prose: false });
@@ -126,10 +129,31 @@ export function auditProject(root: string): { findings: Finding[]; summary: Reco
     const texts = new Map(refFiles.map((f) => [f, fs.readFileSync(f, "utf8")]));
     for (const f of own) {
       const res = "res://" + path.relative(edir, f).split(path.sep).join("/");
+      if (/^extends\s+(SceneTree|MainLoop|EditorScript)\b/m.test(texts.get(f) || "")) continue; // run with --script / from the editor, not from scenes
       const cls = /^class_name\s+(\w+)/m.exec(texts.get(f) || "")?.[1];
       const used = [...texts].some(([g, t]) => g !== f && (t.includes(res) || (cls ? new RegExp(`\\b${cls}\\b`).test(t) : false)));
       if (!used) findings.push({ severity: "warning", rule: "orphan-script", file: rel(root, f), detail: `no scene, autoload or script uses ${res}: it never runs. Attach it to a node, register it as an autoload, or delete it` });
     }
+  }
+
+  // 3c. adopted games (not built by scene_build): blockout geometry, floating labels, localization
+  if (cfg.adopted) {
+    const texts = code.filter((f) => /\.(tscn|gd|cs|unity|prefab)$/.test(f)).map((f) => [f, fs.readFileSync(f, "utf8")] as const);
+    const prim = /type="(BoxMesh|CylinderMesh|SphereMesh|CapsuleMesh|PrismMesh|TorusMesh|CSGBox3D|CSGCylinder3D|CSGSphere3D|CSGTorus3D)"|\b(BoxMesh|CylinderMesh|SphereMesh|CapsuleMesh|PrismMesh|TorusMesh|CSGBox3D|CSGCylinder3D|CSGSphere3D|CSGTorus3D)\.new\(\)|PrimitiveType\.(Cube|Cylinder|Sphere|Capsule)/g;
+    const modelRef = /\.(glb|gltf|fbx|obj|blend|dae)"/g;
+    let prims = 0, models = 0, labels = 0;
+    const perScene: [string, number][] = [];
+    for (const [f, t] of texts) {
+      const n = (t.match(prim) || []).length;
+      prims += n; models += (t.match(modelRef) || []).length;
+      labels += (t.match(/type="Label3D"|Label3D\.new\(\)/g) || []).length;
+      if (n >= 5) perScene.push([rel(root, f), n]);
+    }
+    if (prims >= 10 && prims > models * 2) findings.push({ severity: "warning", rule: "greybox-scene", detail: `${prims} primitive meshes (boxes, cylinders, spheres) vs ${models} references to modelled assets: the game is still a blockout. Most primitives: ${perScene.sort((a, b) => b[1] - a[1]).slice(0, 5).map(([f, n]) => `${f} (${n})`).join(", ")}` });
+    if (labels >= 8) findings.push({ severity: "warning", rule: "floating-labels", detail: `${labels} Label3D nodes: information floating in the world as text is a prototype tell. Move it to the HUD, diegetic screens, icons or audio cues` });
+    const usesTr = texts.some(([, t]) => /\btr\(\s*"|TranslationServer|LocalizationSettings|NSLOCTEXT|LOCTEXT\(/.test(t));
+    const trFiles = walk(edir, [".po", ".translation", ".csv"]).filter((f) => !f.endsWith(".csv") || /^keys?,/i.test(fs.readFileSync(f, "utf8").slice(0, 200)));
+    if (cfg.languages.length > 1 && !usesTr && !trFiles.length) findings.push({ severity: "error", rule: "no-localization", detail: `the game should ship in ${cfg.languages.join(", ")} but every string is hard-coded (no tr(), no translation files). Move UI and game text to a translation table` });
   }
 
   // 4. scene specs written by scene_build
@@ -199,8 +223,60 @@ export const STUDIO_PHASES: { id: string; title: string; agent: string; files: s
   { id: "release", title: "Store page, trailer plan, credits", agent: "gf-marketing", files: ["docs/12_store_page.md", "CREDITS.md"] },
 ];
 
+/** Pipeline for an existing game (project_adopt): understand it, review it area by area, then fix what the owner approves. */
+export const REVIEW_PHASES: { id: string; title: string; agent: string; files: string[]; modes?: ("validate" | "improve" | "finish")[] }[] = [
+  { id: "adopt", title: "Adopt the project: engine, version, inventory, git snapshot (project_adopt)", agent: "producer (main session)", files: ["docs/00_inventory.md"] },
+  { id: "brief", title: "Owner's goals: what to keep, what to change, what 'finished' means", agent: "producer (main session)", files: ["docs/00_brief.json"] },
+  { id: "baseline", title: "Baseline: engine_check, the game's own tests, first playtest with screenshots", agent: "producer (main session)", files: ["docs/review/00_baseline.md"] },
+  { id: "as_built", title: "Design as built: core loop, systems, progression, controls (reverse-engineered)", agent: "gf-game-designer", files: ["docs/04_gdd.md"] },
+  { id: "review_design", title: "Review: game design and balance", agent: "gf-game-designer", files: ["docs/review/design.md"] },
+  { id: "review_narrative", title: "Review: story, world, texts", agent: "gf-narrative-designer", files: ["docs/review/narrative.md"] },
+  { id: "review_art", title: "Review: art direction, models, materials, lighting, VFX", agent: "gf-art-director", files: ["docs/review/art.md"] },
+  { id: "review_audio", title: "Review: music, SFX, voice, mix", agent: "gf-audio-director", files: ["docs/review/audio.md"] },
+  { id: "review_ui", title: "Review: menus, HUD, readability, accessibility", agent: "gf-ui-designer", files: ["docs/review/ui.md"] },
+  { id: "review_levels", title: "Review: level layout, pacing, onboarding", agent: "gf-level-designer", files: ["docs/review/levels.md"] },
+  { id: "review_code", title: "Review: code quality, architecture, bugs, save/load", agent: "gf-gameplay-programmer", files: ["docs/review/code.md"] },
+  { id: "review_performance", title: "Review: performance and build size", agent: "gf-technical-artist", files: ["docs/review/performance.md"] },
+  { id: "review_localization", title: "Review: languages, grammar, hard-coded strings", agent: "gf-localization", files: ["docs/review/localization.md"] },
+  { id: "review_market", title: "Review: niche, comparable games, what would make it sell", agent: "gf-market-researcher", files: ["docs/review/market.md"] },
+  { id: "playtest", title: "Blind playtests: first session, bugs, friction", agent: "gf-playtester", files: ["docs/qa/bugs.md"] },
+  { id: "report", title: "Review report: scores per area, verdict, top problems (owner reads this)", agent: "producer (main session)", files: ["docs/review_report.md"] },
+  { id: "plan", title: "Improvement plan approved by the owner: prioritised checklist", agent: "producer (main session)", files: ["docs/review_plan.md"], modes: ["improve", "finish"] },
+  { id: "fixes", title: "Work the plan: every item done, verified with a playtest, committed", agent: "specialists per item", files: [], modes: ["improve", "finish"] },
+  { id: "retest", title: "Re-audit and re-review: scores after the changes", agent: "gf-playtester + producer", files: ["docs/review_report_after.md"], modes: ["improve", "finish"] },
+  { id: "export", title: "Standalone build and release checklist", agent: "gf-build-engineer", files: ["docs/19_release.md"], modes: ["finish"] },
+  { id: "release", title: "Store page, trailer plan, credits", agent: "gf-marketing", files: ["docs/12_store_page.md", "CREDITS.md"], modes: ["finish"] },
+];
+
+function checklist(file: string): { done: number; total: number; open: string[] } | undefined {
+  if (!fs.existsSync(file)) return undefined;
+  const items = fs.readFileSync(file, "utf8").split(/\r?\n/).filter((l) => /^\s*[-*] \[[ xX]\]/.test(l));
+  const open = items.filter((l) => /\[ \]/.test(l)).map((l) => l.replace(/^\s*[-*] \[ \]\s*/, "").slice(0, 90));
+  return { done: items.length - open.length, total: items.length, open: open.slice(0, 25) };
+}
+
+function reviewStatus(root: string, cfg: ReturnType<typeof loadConfig>) {
+  const mode = cfg.adopted!.mode;
+  const plan = checklist(path.join(root, "docs/review_plan.md"));
+  const phases = REVIEW_PHASES.filter((ph) => !ph.modes || ph.modes.includes(mode)).map((ph) => {
+    const files = ph.files.map((f) => {
+      const p = path.join(root, f);
+      const ok = fs.existsSync(p);
+      const words = ok ? fs.readFileSync(p, "utf8").split(/\s+/).filter(Boolean).length : 0;
+      return { file: f, exists: ok, words };
+    });
+    let done = files.length > 0 && files.every((f) => f.exists && f.words > (ph.id === "adopt" || ph.id === "brief" ? 0 : 120));
+    if (ph.id === "fixes") done = !!plan && plan.total > 0 && plan.done === plan.total;
+    return { id: ph.id, title: ph.title, agent: ph.agent, done, files: files.map((f) => `${f.file}${f.exists ? ` (${f.words} words)` : " (missing)"}`) };
+  });
+  const next = phases.find((p) => !p.done);
+  return { project: cfg.name, engine: cfg.engine, languages: cfg.languages, review_mode: mode, original_commit: cfg.adopted!.original_commit, branch: cfg.adopted!.branch, brief: briefSummary(loadBrief(root)), phases, plan,
+    next: next ? `${next.id}: ${next.title} -> ${next.agent}` : mode === "validate" ? "review complete: hand docs/review_report.md to the owner" : "all phases done: run quality_audit and a final playtest" };
+}
+
 export function studioStatus(root: string) {
   const cfg = loadConfig(root);
+  if (cfg.adopted) return reviewStatus(root, cfg);
   const phases = STUDIO_PHASES.map((ph) => {
     const files = ph.files.map((f) => {
       const p = path.join(root, f);

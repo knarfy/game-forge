@@ -109,21 +109,21 @@ function isNonEmpty(dir: string): boolean {
   try { return fs.readdirSync(dir).some((n) => !n.startsWith(".")); } catch { return false; }
 }
 
-/** Open Claude Code with /new-game typed in. Falls back to the CLI in a terminal, then to instructions. */
-export async function launchStudio(root: string): Promise<void> {
+/** Open Claude Code with a studio command (/new-game, /review-game ...) typed in. Falls back to the CLI in a terminal, then to instructions. */
+export async function launchStudio(root: string, command = "/new-game"): Promise<void> {
   const es = vscode.env.language.toLowerCase().startsWith("es");
   const cmds = await vscode.commands.getCommands(true);
   if (cmds.includes("claude-vscode.editor.open")) {
     try {
-      await vscode.commands.executeCommand("claude-vscode.editor.open", undefined, "/new-game");
-      void vscode.window.showInformationMessage(es ? "Claude Code tiene /new-game escrito: pulsa Enter para que empiece el estudio." : "Claude Code has /new-game typed in: press Enter to start the studio.");
+      await vscode.commands.executeCommand("claude-vscode.editor.open", undefined, command);
+      void vscode.window.showInformationMessage(es ? `Claude Code tiene ${command} escrito: pulsa Enter para que empiece el estudio.` : `Claude Code has ${command} typed in: press Enter to start the studio.`);
       return;
     } catch { /* fall through */ }
   }
   const term = vscode.window.createTerminal({ name: "Game Forge studio", cwd: root });
   term.show();
-  term.sendText('claude "/new-game"');
-  void vscode.window.showInformationMessage(es ? "Se ha lanzado el estudio en el terminal. Si no tienes Claude Code, instálalo y escribe /new-game en esta carpeta." : "The studio was started in the terminal. If Claude Code is not installed, install it and type /new-game in this folder.");
+  term.sendText(`claude "${command}"`);
+  void vscode.window.showInformationMessage(es ? `Se ha lanzado el estudio en el terminal. Si no tienes Claude Code, instálalo y escribe ${command} en esta carpeta.` : `The studio was started in the terminal. If Claude Code is not installed, install it and type ${command} in this folder.`);
 }
 
 export function html(w: { cspSource?: string }, nonce: string, state: unknown): string {
