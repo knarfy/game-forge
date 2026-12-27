@@ -176,7 +176,9 @@ export async function playtestGodot(root: string, o: { scene?: string; steps: Re
   // An adopted game gets only the playtest driver, removed afterwards: reviewing must not leave files in it.
   const driver = path.join(edir, "addons", "gameforge", "gf_playtest.gd");
   const foreign = !!cfg.adopted && !fs.existsSync(path.join(edir, "addons", "gameforge", "gf_dialogue.gd"));
-  const hadDriver = fs.existsSync(driver);
+  // a driver left by an interrupted run (only gf_playtest.gd in addons/gameforge) is ours too: remove it afterwards
+  const gfDir = path.dirname(driver);
+  const hadDriver = fs.existsSync(driver) && !(foreign && fs.readdirSync(gfDir).every((f) => /^gf_playtest\.gd(\.uid)?$/.test(f)));
   if (foreign) { fs.mkdirSync(path.dirname(driver), { recursive: true }); fs.writeFileSync(driver, GODOT_PLAYTEST); }
   else installRuntime(root, cfg);
   // a project never opened in the editor (fresh clone, copy without .godot) has no class cache or imported files yet
