@@ -1220,6 +1220,18 @@ func _target_pos(target) -> Variant:
 		return n.global_position
 	return Vector3(target[0], target[1], target[2])
 
+## Horizontal radius of what a node shows (merged AABB of its meshes/CSG/sprites), to stop in front of big objects.
+func _radius(n: Node) -> float:
+	var r := 0.0
+	var items: Array = [n] + n.find_children("*", "GeometryInstance3D", true, false)
+	for v in items:
+		# meshes, CSG and sprites only: lights, particles and fog volumes report their range, not their shape
+		if v is GeometryInstance3D and v.is_visible_in_tree() and not (v is GPUParticles3D or v is CPUParticles3D):
+			var box: AABB = v.global_transform * v.get_aabb()
+			for c in [box.position, box.end]:
+				r = maxf(r, Vector2(c.x - n.global_position.x, c.z - n.global_position.z).length())
+	return minf(r, 12.0)
+
 ## Turn the player (body yaw) and its camera (pitch) to look at a point.
 func _face(p: Node, pos: Vector3) -> void:
 	var cam := get_root().get_camera_3d()
@@ -1275,7 +1287,11 @@ func _run() -> void:
 			if tp == null: continue
 			var pos: Vector3 = tp
 			if typeof(s["walk_to"]) == TYPE_STRING:
-				pos = tp + (p.global_position - tp).normalized() * float(s.get("stop_distance", 1.6))
+				var away: Vector3 = p.global_position - tp
+				away.y = 0.0
+				if away.length() < 0.01: away = Vector3(0, 0, 1)
+				# stop_distance counts from the object's edge, not its centre (big machines, buildings)
+				pos = tp + away.normalized() * (_radius(node(s["walk_to"])) + float(s.get("stop_distance", 1.2)))
 			if not ("auto_target" in p):
 				# not a Game Forge player: place it in front of the target and face it
 				p.global_position = Vector3(pos.x, p.global_position.y, pos.z)

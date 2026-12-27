@@ -179,6 +179,8 @@ export async function playtestGodot(root: string, o: { scene?: string; steps: Re
   const hadDriver = fs.existsSync(driver);
   if (foreign) { fs.mkdirSync(path.dirname(driver), { recursive: true }); fs.writeFileSync(driver, GODOT_PLAYTEST); }
   else installRuntime(root, cfg);
+  // a project never opened in the editor (fresh clone, copy without .godot) has no class cache or imported files yet
+  if (!fs.existsSync(path.join(edir, ".godot", "global_script_class_cache.cfg")) || !fs.existsSync(path.join(edir, ".godot", "imported"))) await godotImport(g, edir);
   try {
     return await runPlaytest(root, g, edir, o);
   } finally {
