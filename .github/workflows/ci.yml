@@ -43,6 +43,9 @@ jobs:
         shell: bash
         run: node test/adopt.mjs "$RUNNER_TEMP/adopt"
 
+      - name: Test del runtime de Unity (sin Unity instalado)
+        run: node test/unity.mjs
+
       - name: Test de integración con otros chats
         shell: bash
         run: node test/clients.mjs

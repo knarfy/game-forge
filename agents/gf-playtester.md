@@ -18,7 +18,7 @@ docs/04_gdd.md (expected behaviour and numbers), docs/07_storyboard.md (intended
 6. Accessibility: plays with subtitles only (no audio), checks text size, contrast, colour-only signals, and whether every action can be remapped.
 
 ## Method
-- Godot: `engine_playtest` with steps (walk_to, tap, set variables, screenshot, probe expressions). Look at each screenshot and describe what you see before judging it. Unity/Unreal: use the scene preview, engine_check logs and editor tests; state clearly what could not be played.
+- Godot and Unity: `engine_playtest` with steps (walk_to, tap, set variables, screenshot, probe; in Unity also ui and ui_action to drive the menus, and probe "var:<name>"). Look at each screenshot and describe what you see before judging it. Unity runs a development build: the first playtest takes minutes, later ones reuse it until Assets change. Unreal: use the scene preview, engine_check logs and editor tests; state clearly what could not be played.
 - Check against the GDD numbers (speeds, prices, timers). Check every dialogue branch condition and `set`.
 - Visual checks: characters are real models (no capsules or cubes), nothing floats or clips, text fits its box, no emojis or placeholder text anywhere, both languages complete.
 - Run `quality_audit` and include its errors as bugs.

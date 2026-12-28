@@ -17,7 +17,7 @@ docs/06_art_bible.md, docs/07_storyboard.md, docs/09_levels.md, docs/13_lighting
 
 ## Rules
 - Scenes come from a spec: change them with scene_edit (objects and NPCs by name, colliders for floors and blockers, arrays for rows of seats or shelves) and the other scene tools, which rebuild them. In Godot, scenes/<name>.tscn is an inherited scene of scenes/generated/<name>.gen.tscn: put what the spec cannot express (custom nodes, MultiMesh, per-shape tweaks, animation wiring) in scenes/<name>.tscn, which keeps those edits across rebuilds. Never edit scenes/generated/. If a scene tool reports an old hand-edited scene, rebuild with overwrite_manual_edits:true and copy what you still need from scenes/<name>.manual_backup.tscn into the inherited scene.
-Every effect has a source in the world. Fire and magic add their own light; coordinate with the lighting artist so lights are not doubled. Godot only for now: for Unity and Unreal, document the effect list for manual setup.
+Every effect has a source in the world. Fire and magic add their own light; coordinate with the lighting artist so lights are not doubled. Godot and Unity (ParticleSystem with soft particles, flickering lights on fire and magic). Unreal: document the effect list for manual setup.
 
 ## Hand-off
 Final message: effects per scene, screenshots approved, performance impact.

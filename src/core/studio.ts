@@ -5,6 +5,8 @@ import { loadConfig, registerAsset, assetDir, LICENSES, slug, withLock } from ".
 import { detectTools, requireTool, run } from "./system.js";
 import { engineDir, engineProjectExists, findUProject, installRuntime, godotImport } from "./engine.js";
 import { buildScene, playtestGodot, godotErrors, guardManualEdits, type SceneSpec } from "./scene.js";
+import { buildUiUnity } from "./unity_studio.js";
+import { UNITY_BUILD } from "./templates_unity_studio.js";
 
 type V3 = [number, number, number];
 type Obj = Record<string, unknown>;
@@ -55,6 +57,11 @@ export async function patchScene(root: string, name: string, fn: (s: SceneSpec &
   const images: string[] = [...(built.images || [])];
   let playtest: Obj | undefined;
   const cfg = loadConfig(root);
+  if (o.screenshot !== false && cfg.engine === "unity" && built.ok && o.steps) {
+    const r = await playtestGodot(root, { scene: built.scene as string, steps: o.steps, resolution: "1280x720", timeoutS: 900 });
+    images.push(...r.screenshots);
+    playtest = { ok: r.report.ok, errors: r.report.errors, failures: r.report.failures, cutscenes: r.report.cutscenes, notes: r.report.notes, player: r.report.player };
+  }
   if (o.screenshot !== false && cfg.engine === "godot" && built.ok) {
     const scene = built.scene as string;
     const r = await playtestGodot(root, { scene, steps: o.steps || [{ wait: 45 }, { screenshot: `${name}_view` }], resolution: "1280x720", timeoutS: 180 });
@@ -234,7 +241,8 @@ function setGodotMainScene(edir: string, scene: string): void {
 
 export async function buildUi(root: string, ui: UiSpec, o: { make_main?: boolean; screenshot?: boolean }) {
   const cfg = loadConfig(root);
-  if (cfg.engine !== "godot") throw new Error(`ui_build generates runtime UI for Godot. For ${cfg.engine}, write the UI spec to docs (ui_spec) and build it with the engine's UI tools (Unity UI Toolkit / UMG); the JSON format and theme still apply.`);
+  if (cfg.engine === "unity") return buildUiUnity(root, ui as never, o);
+  if (cfg.engine !== "godot") throw new Error(`ui_build generates runtime UI for Godot and Unity. For ${cfg.engine}, write the UI spec to docs (ui_spec) and build it with UMG; the JSON format and theme still apply.`);
   const edir = engineDir(root, cfg);
   if (!engineProjectExists("godot", edir)) throw new Error("No Godot project yet: run engine_create_project first.");
   installRuntime(root, cfg);
@@ -380,25 +388,6 @@ texture_format/etc2_astc=false
 binary_format/architecture="x86_64"
 `;
 
-const UNITY_BUILD_CS = `using UnityEditor;
-using UnityEditor.Build.Reporting;
-using UnityEngine;
-using System.Linq;
-namespace GameForge.EditorTools {
-  public static class GFBuild {
-    public static void Windows() {
-      string outPath = null;
-      var args = System.Environment.GetCommandLineArgs();
-      for (int i = 0; i < args.Length - 1; i++) if (args[i] == "-gfOut") outPath = args[i + 1];
-      var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
-      if (scenes.Length == 0) scenes = AssetDatabase.FindAssets("t:Scene", new[] { "Assets/GameForge/Scenes" }).Select(AssetDatabase.GUIDToAssetPath).ToArray();
-      var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = scenes, locationPathName = outPath, target = BuildTarget.StandaloneWindows64, options = BuildOptions.None });
-      Debug.Log("GF_EXPORT " + report.summary.result + " size=" + report.summary.totalSize + " errors=" + report.summary.totalErrors);
-      EditorApplication.Exit(report.summary.result == BuildResult.Succeeded ? 0 : 1);
-    }
-  }
-}
-`;
 
 export async function exportGame(root: string, o: { platform: "windows" | "linux"; smoke_run: boolean; out_dir?: string }) {
   const cfg = loadConfig(root);
@@ -453,7 +442,7 @@ export async function exportGame(root: string, o: { platform: "windows" | "linux
     const u = requireTool(tools, "unity", "Unity not found");
     const cs = path.join(edir, "Assets", "GameForge", "Editor", "GFBuild.cs");
     fs.mkdirSync(path.dirname(cs), { recursive: true });
-    fs.writeFileSync(cs, UNITY_BUILD_CS);
+    fs.writeFileSync(cs, UNITY_BUILD);
     if (o.platform !== "windows") throw new Error("Unity export is implemented for Windows (StandaloneWindows64).");
     const exe = path.join(outDir, fileBase + ".exe");
     const log = path.join(root, ".gameforge", "unity_build.log");
