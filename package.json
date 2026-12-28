@@ -2,7 +2,7 @@
   "name": "game-forge",
   "displayName": "Game Forge — AI Game Dev Studio",
   "description": "MCP servers + skills to create games from scratch inside VS Code: 3D models (Blender), music (sampled instruments, local AI songs), neural voices with verification, SFX, ambiences and free sound libraries, concept art, bilingual dialogue and Godot/Unity/Unreal integration.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "gameforge",
   "repository": {
     "type": "git",
