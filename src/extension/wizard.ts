@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { QUESTIONS, STEPS, DECIDE, normalizeBrief, saveBrief, loadBrief, type GameBrief } from "../core/brief.js";
 
 /** New Game wizard: a webview that asks the client what they want (engine, type of game, theme, lore, must-haves,
@@ -16,7 +17,7 @@ const T = {
     decide: "Studio decides", installed: "installed", missing: "not detected", back: "Back", next: "Next", summary: "Summary",
     folder: "Game folder", folderHint: "The studio writes the engine project, assets and documents here.", choose: "Choose folder...", newFolder: "New folder name",
     finish: "Create game", saveOnly: "Save brief only", fixed: "You decided", open: "Left to the studio", none: "Nothing yet",
-    launchNote: "Claude Code opens with /new-game typed in: press Enter to start the studio.", existing: "This folder already has a brief: your previous answers are loaded.",
+    launchNote: "Next you choose the chat that runs the studio (Claude Code, Copilot or Antigravity); /new-game works in all of them.", existing: "This folder already has a brief: your previous answers are loaded.",
     errors: "Fix these answers", needFolder: "Choose a folder for the game first.", nonEmpty: "This folder is not empty. The studio will add its files next to the existing ones.",
     engineMissing: "This engine was not detected on this computer; set its path in Settings > Game Forge before building.", eg: "e.g.",
   },
@@ -25,7 +26,7 @@ const T = {
     decide: "Decide el estudio", installed: "instalado", missing: "no detectado", back: "Atrás", next: "Siguiente", summary: "Resumen",
     folder: "Carpeta del juego", folderHint: "Aquí el estudio guardará el proyecto del motor, los assets y los documentos.", choose: "Elegir carpeta...", newFolder: "Nombre de la carpeta nueva",
     finish: "Crear juego", saveOnly: "Solo guardar el brief", fixed: "Lo que has decidido", open: "Lo que decide el estudio", none: "Nada todavía",
-    launchNote: "Claude Code se abrirá con /new-game ya escrito: pulsa Enter para que empiece el estudio.", existing: "Esta carpeta ya tiene un brief: se han cargado tus respuestas anteriores.",
+    launchNote: "Después eliges el chat que llevará el estudio (Claude Code, Copilot o Antigravity); /new-game funciona en todos.", existing: "Esta carpeta ya tiene un brief: se han cargado tus respuestas anteriores.",
     errors: "Corrige estas respuestas", needFolder: "Elige primero una carpeta para el juego.", nonEmpty: "Esta carpeta no está vacía. El estudio añadirá sus archivos junto a los que ya hay.",
     engineMissing: "Este motor no se ha detectado en el equipo; indica su ruta en Ajustes > Game Forge antes de construir.", eg: "Ej.:",
   },
@@ -92,7 +93,7 @@ function openWizard(ctx: vscode.ExtensionContext, setup: SetupFn, detect: Detect
     panel.dispose();
     const here = root && samePath(root, folder);
     if (!m.launch) {
-      void vscode.window.showInformationMessage(lang === "es" ? `Brief guardado en ${path.join(folder, "docs", "00_brief.md")}. Escribe /new-game en Claude Code cuando quieras empezar.` : `Brief saved to ${path.join(folder, "docs", "00_brief.md")}. Type /new-game in Claude Code when you want to start.`);
+      void vscode.window.showInformationMessage(lang === "es" ? `Brief guardado en ${path.join(folder, "docs", "00_brief.md")}. Escribe /new-game en tu chat (Claude Code, Copilot o Antigravity) cuando quieras empezar.` : `Brief saved to ${path.join(folder, "docs", "00_brief.md")}. Type /new-game in your chat (Claude Code, Copilot or Antigravity) when you want to start.`);
       if (!here) await vscode.commands.executeCommand("vscode.openFolder", vscode.Uri.file(folder), { forceNewWindow: false });
       else void vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "docs", "00_brief.md")));
       return;
@@ -109,21 +110,69 @@ function isNonEmpty(dir: string): boolean {
   try { return fs.readdirSync(dir).some((n) => !n.startsWith(".")); } catch { return false; }
 }
 
-/** Open Claude Code with a studio command (/new-game, /review-game ...) typed in. Falls back to the CLI in a terminal, then to instructions. */
+type ChatClient = "claude" | "copilot" | "antigravity-cli" | "antigravity" | "claude-cli";
+
+/** Chats that can run the studio here. Antigravity's own IDE cannot be opened from another editor: it gets instructions. */
+async function availableChats(): Promise<ChatClient[]> {
+  const cmds = await vscode.commands.getCommands(true);
+  const list: ChatClient[] = [];
+  const inAntigravity = /antigravity/i.test(vscode.env.appName);
+  if (cmds.includes("claude-vscode.editor.open")) list.push("claude");
+  if (cmds.includes("workbench.action.chat.open") && !inAntigravity && vscode.extensions.getExtension("github.copilot-chat")) list.push("copilot");
+  if (fs.existsSync(path.join(os.homedir(), ".gemini", "bin", process.platform === "win32" ? "agy.exe" : "agy"))) list.push("antigravity-cli");
+  list.push("antigravity");
+  if (!cmds.includes("claude-vscode.editor.open")) list.push("claude-cli");
+  return list;
+}
+
+/** Start a studio command (/new-game, /review-game ...) in the chat the user picks (setting gameforge.chat, or asked). */
 export async function launchStudio(root: string, command = "/new-game"): Promise<void> {
   const es = vscode.env.language.toLowerCase().startsWith("es");
-  const cmds = await vscode.commands.getCommands(true);
-  if (cmds.includes("claude-vscode.editor.open")) {
+  const L = (en: string, sp: string) => (es ? sp : en);
+  const chats = await availableChats();
+  const pref = vscode.workspace.getConfiguration("gameforge").get<string>("chat", "ask") as ChatClient | "ask";
+  let pick: ChatClient | undefined = pref !== "ask" && chats.includes(pref) ? pref : undefined;
+  if (!pick) {
+    const label: Record<ChatClient, [string, string]> = {
+      claude: [L("Claude Code", "Claude Code"), L("Opens Claude Code with the command typed in", "Abre Claude Code con el comando ya escrito")],
+      copilot: [L("GitHub Copilot", "GitHub Copilot"), L("Opens Copilot Chat in agent mode with the command", "Abre Copilot Chat en modo agente con el comando")],
+      "antigravity-cli": [L("Antigravity (terminal)", "Antigravity (terminal)"), L("Starts the Antigravity CLI in this folder with the command", "Arranca el CLI de Antigravity en esta carpeta con el comando")],
+      antigravity: [L("Antigravity (IDE) or another chat", "Antigravity (IDE) u otro chat"), L("Only prepare the folder and show what to type", "Solo prepara la carpeta y te dice qué escribir")],
+      "claude-cli": [L("Claude Code (terminal)", "Claude Code (terminal)"), L("Runs the claude CLI in a terminal", "Ejecuta el CLI claude en un terminal")],
+    };
+    const r = await vscode.window.showQuickPick(chats.map((c) => ({ id: c, label: label[c][0], description: label[c][1] })), { title: L(`Which chat runs ${command}?`, `¿Qué chat lleva ${command}?`), placeHolder: L("Set gameforge.chat to skip this question", "Ajusta gameforge.chat para no volver a preguntar"), ignoreFocusOut: true });
+    pick = r?.id ?? "antigravity";
+  }
+  if (pick === "claude") {
     try {
       await vscode.commands.executeCommand("claude-vscode.editor.open", undefined, command);
-      void vscode.window.showInformationMessage(es ? `Claude Code tiene ${command} escrito: pulsa Enter para que empiece el estudio.` : `Claude Code has ${command} typed in: press Enter to start the studio.`);
+      void vscode.window.showInformationMessage(L(`Claude Code has ${command} typed in: press Enter to start the studio.`, `Claude Code tiene ${command} escrito: pulsa Enter para que empiece el estudio.`));
       return;
-    } catch { /* fall through */ }
+    } catch { pick = "claude-cli"; }
   }
-  const term = vscode.window.createTerminal({ name: "Game Forge studio", cwd: root });
-  term.show();
-  term.sendText(`claude "${command}"`);
-  void vscode.window.showInformationMessage(es ? `Se ha lanzado el estudio en el terminal. Si no tienes Claude Code, instálalo y escribe ${command} en esta carpeta.` : `The studio was started in the terminal. If Claude Code is not installed, install it and type ${command} in this folder.`);
+  if (pick === "copilot") {
+    try {
+      await vscode.commands.executeCommand("workbench.action.chat.open", { query: command, mode: "agent", isPartialQuery: true });
+      void vscode.window.showInformationMessage(L(`Copilot Chat has ${command} typed in: press Enter to start the studio.`, `Copilot Chat tiene ${command} escrito: pulsa Enter para que empiece el estudio.`));
+      return;
+    } catch { pick = "antigravity"; }
+  }
+  if (pick === "antigravity-cli") {
+    // run agy as the terminal's process: no shell quoting differences between PowerShell, cmd and bash
+    const agy = path.join(os.homedir(), ".gemini", "bin", process.platform === "win32" ? "agy.exe" : "agy");
+    vscode.window.createTerminal({ name: "Game Forge studio (Antigravity)", cwd: root, shellPath: agy, shellArgs: ["-i", command] }).show();
+    return;
+  }
+  if (pick === "claude-cli") {
+    const term = vscode.window.createTerminal({ name: "Game Forge studio", cwd: root });
+    term.show();
+    term.sendText(`claude "${command}"`);
+    return;
+  }
+  void vscode.window.showInformationMessage(
+    L(`The folder is ready. In Antigravity: open ${root}, start a NEW chat (it loads the Game Forge plugin when the chat starts) and type ${command}.`, `La carpeta está lista. En Antigravity: abre ${root}, empieza un chat NUEVO (el plugin de Game Forge se carga al empezar el chat) y escribe ${command}.`),
+    { modal: true },
+  );
 }
 
 export function html(w: { cspSource?: string }, nonce: string, state: unknown): string {

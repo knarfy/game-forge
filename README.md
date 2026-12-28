@@ -32,7 +32,7 @@ Y si pides *"hazme un juego"* sin dar ninguna idea, el comando **`/new-game`** p
 
 `Game Forge: New Game (wizard)` abre un asistente de 8 pasos: motor (marca los que tienes instalados), tipo de juego (género, 2D/3D, cámara, duración, jugadores), temática y tono (ambientación, tono, estilo visual), lore (idea, protagonista, lugar, conflicto), lo que quieres (una cosa por línea, más referencias de ambiente), lo que no quieres, idiomas y público (idiomas de texto, voz, plataformas, edad) y cómo trabaja el estudio (solo generadores gratuitos o también de pago, parar o no tras el concepto). Cualquier pregunta se puede dejar en **Decide el estudio**.
 
-Al terminar elige la carpeta del juego, prepara todo como *Initialize Game Project*, guarda el brief en `docs/00_brief.json` y `docs/00_brief.md`, y abre Claude Code con `/new-game` ya escrito: solo hay que pulsar Enter.
+Al terminar elige la carpeta del juego, prepara todo como *Initialize Game Project*, guarda el brief en `docs/00_brief.json` y `docs/00_brief.md`, y te pregunta qué chat llevará el estudio: Claude Code o Copilot (se abren con `/new-game` ya escrito, solo hay que pulsar Enter), Antigravity en un terminal, o Antigravity IDE u otro chat (prepara la carpeta y te dice qué escribir). Con el ajuste `gameforge.chat` deja de preguntar.
 
 El brief es vinculante para el estudio:
 - La investigación de mercado estudia el género y la ambientación que elegiste, en vez de escoger nicho.
@@ -72,7 +72,7 @@ Al crear o revisar un proyecto, Game Forge deja preparados los ficheros que lee 
 | Antigravity | `.agents/plugins/game-forge/` (los 22 agentes, las skills y los 5 servidores MCP), `.agents/skills/new-game` y `review-game` (los comandos `/`), `AGENTS.md` | Probado con su CLI: carga el plugin, ejecuta las herramientas MCP, expande `/review-game` y arranca los agentes `gf-*` como subagentes |
 | GitHub Copilot | `.github/prompts/*.prompt.md` (los comandos `/`), `.github/agents/*.agent.md` (los agentes), `AGENTS.md`; los servidores MCP los registra la propia extensión | Ficheros generados y comprobados; sin prueba de una partida completa |
 
-En Antigravity, tras conectar un proyecto, recarga la ventana (o abre un chat nuevo) para que cargue el plugin. Si el proyecto ya existía, ejecuta antes `Game Forge: Connect AI Chats`. Game Forge nunca sobrescribe un `CLAUDE.md` o `AGENTS.md` que ya tengas.
+En Antigravity el plugin se carga al empezar un chat: si la carpeta se preparó con un chat ya abierto, abre uno **nuevo** antes de escribir `/new-game`. Si escribes `/new-game` en una carpeta que Game Forge aún no ha preparado, no hay nada que cargar: pasa antes el asistente o *Initialize Game Project*. Si el proyecto ya existía, ejecuta antes `Game Forge: Connect AI Chats`. Game Forge nunca sobrescribe un `CLAUDE.md` o `AGENTS.md` que ya tengas.
 
 ## Estudio de agentes (`/new-game`)
 

@@ -159,6 +159,13 @@
           "type": "string",
           "default": "",
           "description": "Python used for local MusicGen (defaults to the Game Forge venv)."
+        },
+        "gameforge.chat": {
+          "type": "string",
+          "enum": ["ask", "claude", "copilot", "antigravity-cli", "antigravity"],
+          "enumDescriptions": ["Ask every time", "Claude Code in this editor", "GitHub Copilot Chat in agent mode", "Antigravity CLI in a terminal", "Only prepare the folder (Antigravity IDE or another chat)"],
+          "default": "ask",
+          "description": "Chat that runs /new-game and /review-game after the New Game wizard or Review Existing Game."
         }
       }
     }
