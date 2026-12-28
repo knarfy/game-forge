@@ -110,11 +110,12 @@ La skill `game-studio` hace de productor: lanza cada agente con su briefing, rev
 | Herramienta | Godot | Unity | Unreal |
 |---|---|---|---|
 | Materiales, kits, terreno, optimización, animaciones, caras (Blender) | Sí | Sí (FBX) | Sí (FBX) |
-| `scene_lighting` | Completo | No (se documenta) | Sol, niebla, exposición, contraste, saturación, bloom |
+| `scene_lighting` | Completo | Sol, cielo, ambiente, niebla, sombras, bloom, tonemap, viñeta, luces con parpadeo (sin SSAO, SSIL, SDFGI ni LUT) | Sol, niebla, exposición, contraste, saturación, bloom |
 | `scene_scatter` | Sí | Sí | Sí |
-| `vfx_create`, `cutscene_build`, ambientes, lip sync | Sí | No (se documenta) | No (se documenta) |
-| `ui_build` | Sí | No (spec para UI Toolkit) | No (spec para UMG) |
-| `engine_profile` | Sí | No | No |
+| `vfx_create`, `cutscene_build`, ambientes | Sí | Sí (ParticleSystem, cámaras con subtítulos y fundidos, audio en bucle) | No (se documenta) |
+| Lip sync | Sí | No | No |
+| `ui_build` | Sí | Sí (UI Toolkit en C#: menú, ajustes, pausa, HUD, guardado) | No (spec para UMG) |
+| `engine_playtest`, `engine_profile` | Sí | Sí (build de desarrollo en caché) | No |
 | `engine_export` | Sí, con prueba de arranque | Sí (BuildPipeline) | Sí (RunUAT, sin probar) |
 | `text_check` | Independiente del motor | | |
 
@@ -175,7 +176,7 @@ Si ya has usado *Initialize Game Project* en la carpeta del juego, Claude Code v
 4. Sonido: `sfx_generate`, `ambience_generate` por localización, `sound_search` + `sound_import` para grabaciones reales; `credits_generate` antes de publicar.
 5. 3D: `model_character` / `model_building` / `model_vehicle` → mira el render → refina con `model_script` (`base` = mismo modelo).
 6. `engine_import_assets` → **`scene_build`**: monta el nivel (cielo, suelo, modelos con colisiones, jugador en tercera persona, NPC con "[E] Hablar", caja de diálogo con voz, música y HUD).
-7. `engine_check` → **`engine_playtest`** (Godot): camina hasta el NPC, pulsa E, elige opciones y devuelve capturas que la IA mira para encontrar fallos. En Unity, `scene_build` devuelve un render de la escena; en Unreal genera el nivel estático.
+7. `engine_check` → **`engine_playtest`** (Godot y Unity): camina hasta el NPC, pulsa E, elige opciones, navega por los menús y devuelve capturas que la IA mira para encontrar fallos. En Unity juega sobre una build de desarrollo que se reutiliza mientras no cambie el proyecto. En Unreal genera el nivel estático.
 
 Diálogos con **variables y condiciones** (iguales en Godot y Unity): `"condition": "gold >= 10 and not has_rope"` muestra una opción solo si se cumple; `"set": "gold -= 10; has_rope = true"` cambia el estado del juego. `dialogue_save` valida la sintaxis.
 

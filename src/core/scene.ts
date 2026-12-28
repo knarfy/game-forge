@@ -5,6 +5,7 @@ import { loadConfig, type GameForgeConfig } from "./project.js";
 import { detectTools, requireTool, run } from "./system.js";
 import { engineDir, engineProjectExists, findUProject, installRuntime, godotImport } from "./engine.js";
 import { GODOT_PLAYTEST } from "./templates_godot.js";
+import { unityStudioSpec, unityLightingWarnings, playtestUnity } from "./unity_studio.js";
 
 type V3 = [number, number, number];
 interface Placed { position?: V3; rotation_y?: number; rotation?: V3; scale?: number | V3 }
@@ -132,7 +133,8 @@ export async function buildScene(root: string, spec: SceneSpec, opts: { overwrit
   fs.mkdirSync(path.dirname(sf), { recursive: true });
   fs.writeFileSync(sf, JSON.stringify(spec, null, 1));
   const warnings = preflight(cfg, edir, spec);
-  if (cfg.engine !== "godot" && (spec.vfx?.length || spec.cutscenes?.length || spec.ambience?.length)) warnings.push(`vfx, cutscenes and ambience are built only for Godot so far; ${cfg.engine} ignores them (the spec keeps them).`);
+  if (cfg.engine === "unreal" && (spec.vfx?.length || spec.cutscenes?.length || spec.ambience?.length)) warnings.push("vfx, cutscenes and ambience are built for Godot and Unity; Unreal ignores them (the spec keeps them).");
+  if (cfg.engine === "unity") warnings.push(...unityLightingWarnings(spec.lighting as Record<string, unknown> | undefined));
   if (cfg.engine === "godot") {
     const r = await buildGodot(cfg, edir, spec);
     // GF_BUILD_OK means the builder saved the scene, even when Godot also logged errors: record it, or the next rebuild looks like a hand edit
@@ -170,7 +172,8 @@ export interface PlaytestResult { report: Record<string, unknown>; screenshots: 
 
 export async function playtestGodot(root: string, o: { scene?: string; steps: Record<string, unknown>[]; resolution: string; timeoutS: number }): Promise<PlaytestResult> {
   const cfg = loadConfig(root);
-  if (cfg.engine !== "godot") throw new Error("engine_playtest currently drives Godot projects. For Unity use scene_build's preview image; for Unreal open the level with engine_open.");
+  if (cfg.engine === "unity") return playtestUnity(root, o);
+  if (cfg.engine !== "godot") throw new Error("engine_playtest drives Godot and Unity projects. For Unreal open the level with engine_open.");
   const edir = engineDir(root, cfg);
   const g = requireTool(detectTools(cfg), "godot", "Godot not found");
   // An adopted game gets only the playtest driver, removed afterwards: reviewing must not leave files in it.
@@ -246,13 +249,15 @@ async function buildUnity(root: string, cfg: GameForgeConfig, edir: string, spec
     camera_look_at: spec.camera ? toUnityPos(spec.camera.look_at) : undefined,
     objects: (spec.objects || []).map((o) => ({ name: o.name || "", model: o.model || "", primitive: o.primitive || "", position: toUnityPos(o.position), rotation_y: o.primitive ? -(o.rotation_y || 0) : toUnityYaw(o.rotation_y), scale: scaleArr(o.scale), size: o.size, color: o.color || "", collision: o.collision !== false })),
     npcs: (spec.npcs || []).map((n) => ({ name: n.name || n.model, model: n.model, dialogue: n.dialogue, display_name: n.display_name || "", position: toUnityPos(n.position), rotation_y: toUnityYaw(n.rotation_y), scale: scaleArr(n.scale), interact_radius: n.interact_radius ?? 2.6 })),
-    lights: (spec.lights || []).map((l) => ({ type: l.type || "omni", position: toUnityPos(l.position), rotation: l.rotation ? [-l.rotation[0], -l.rotation[1], l.rotation[2]] : undefined, color: l.color || "", energy: l.energy ?? 2, range: l.range ?? 8, shadows: !!l.shadows })),
+    lights: (spec.lights || []).map((l) => ({ name: l.name || "", type: l.type || "omni", position: toUnityPos(l.position), rotation: l.rotation ? [-l.rotation[0], -l.rotation[1], l.rotation[2]] : undefined, color: l.color || "", energy: l.energy ?? 2, range: l.range ?? 8, angle: l.angle ?? 0, shadows: !!l.shadows, flicker: l.flicker ?? 0 })),
     preview,
   };
   const specFile = path.join(outDir, `${spec.name}.unity.json`);
   fs.writeFileSync(specFile, JSON.stringify(uspec, null, 1));
+  const studioFile = path.join(outDir, `${spec.name}.unity.studio.json`);
+  fs.writeFileSync(studioFile, JSON.stringify(unityStudioSpec(spec as unknown as Record<string, unknown>), null, 1));
   const log = path.join(outDir, `${spec.name}_unity.log`);
-  const r = await run(u, ["-batchmode", "-projectPath", edir, "-executeMethod", "GameForge.EditorTools.GFSceneBuilder.Build", "-gfSpec", specFile, "-logFile", log], { timeoutMs: 1_800_000 });
+  const r = await run(u, ["-batchmode", "-projectPath", edir, "-executeMethod", "GameForge.EditorTools.GFSceneBuilder.Build", "-gfSpec", specFile, "-gfStudio", studioFile, "-logFile", log], { timeoutMs: 1_800_000 });
   const text = fs.existsSync(log) ? fs.readFileSync(log, "utf8") : r.stderr;
   const ok = /GF_BUILD_OK (\S+)/.exec(text);
   const errors = [...new Set(text.split(/\r?\n/).filter((l) => /error CS\d+|GF_BUILD_FAIL/.test(l)))];

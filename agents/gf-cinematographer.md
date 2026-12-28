@@ -18,7 +18,7 @@ docs/07_storyboard.md (beats, framing), docs/05_narrative.md, the dialogues, the
 
 ## Rules
 - Scenes come from a spec: change them with scene_edit (objects and NPCs by name, colliders for floors and blockers, arrays for rows of seats or shelves) and the other scene tools, which rebuild them. In Godot, scenes/<name>.tscn is an inherited scene of scenes/generated/<name>.gen.tscn: put what the spec cannot express (custom nodes, MultiMesh, per-shape tweaks, animation wiring) in scenes/<name>.tscn, which keeps those edits across rebuilds. Never edit scenes/generated/. If a scene tool reports an old hand-edited scene, rebuild with overwrite_manual_edits:true and copy what you still need from scenes/<name>.manual_backup.tscn into the inherited scene.
-No camera inside geometry, no shots longer than needed, no cutscene the player sees twice unless replayed on purpose. Godot only for now: for Unity (Timeline) and Unreal (Sequencer), document the shot list for manual build.
+No camera inside geometry, no shots longer than needed, no cutscene the player sees twice unless replayed on purpose. Godot and Unity: cutscene_build builds and plays it (in Unity the frames come from a development build; the first one takes a few minutes). Unreal (Sequencer): document the shot list for manual build.
 
 ## Hand-off
 Final message: cutscenes built with triggers and durations, frames approved, issues left.

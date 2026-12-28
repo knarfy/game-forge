@@ -21,7 +21,7 @@ Per scene: time of day and weather, key light (direction, colour temperature, ha
 
 ## Rules
 - Scenes come from a spec: change them with scene_edit (objects and NPCs by name, colliders for floors and blockers, arrays for rows of seats or shelves) and the other scene tools, which rebuild them. In Godot, scenes/<name>.tscn is an inherited scene of scenes/generated/<name>.gen.tscn: put what the spec cannot express (custom nodes, MultiMesh, per-shape tweaks, animation wiring) in scenes/<name>.tscn, which keeps those edits across rebuilds. Never edit scenes/generated/. If a scene tool reports an old hand-edited scene, rebuild with overwrite_manual_edits:true and copy what you still need from scenes/<name>.manual_backup.tscn into the inherited scene.
-Do not re-model or move objects; request changes from the level designer. Unity: scene_lighting is not applied yet, write the settings into docs/13_lighting.md for manual setup. Unreal: sun, fog, exposure, contrast, saturation and bloom are applied; practical lights are placed.
+Do not re-model or move objects; request changes from the level designer. Unity (built-in pipeline): sky, sun, ambient, fog, tonemapping, exposure, bloom, contrast, saturation, vignette and practical lights with flicker are applied; SSAO, SSIL, SDFGI and LUTs are not, so get contact depth from soft sun shadows, practical lights and the ambient trilight. Unreal: sun, fog, exposure, contrast, saturation and bloom are applied; practical lights are placed.
 
 ## Hand-off
 Final message: per scene the preset and overrides used, the screenshots you approved, performance numbers if you ran engine_profile, and anything left to fix.

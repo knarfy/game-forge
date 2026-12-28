@@ -548,9 +548,10 @@ Every scene tool (scene_lighting, scene_scatter, vfx_create, cutscene_build...) 
 server.registerTool(
   "engine_playtest",
   {
-    title: "Playtest the game (Godot) with screenshots",
+    title: "Playtest the game (Godot, Unity) with screenshots",
     description: `Run the game in a real window, replay inputs and return screenshots you can inspect, plus probe values. Steps (in order):
 {"wait": frames} · {"hold": "W", "frames": 60} (key names: W, A, S, D, E, Space, Shift, Up...) · {"tap": "E"} · {"action": "interact", "frames": 30} (press one of the game's own input actions) · {"walk_to": "Marta", "stop_distance": 1.2} (node name, stops that far from its edge; or [x,y,z]) · {"teleport": [x,y,z]} · {"look_at": "Centrifuge"} · {"choose": 1} (dialogue choice number) · {"set": {"gold": 25}} (Game Forge dialogue variables) · {"call": "autoload('GameState').set('credits', 500.0)"} (run an expression for its effect) · {"screenshot": "name"} · {"probe": "dialogue_text()"} (expression; helpers: player(), node("Name"), autoload("Name"), dialogue_box(), dialogue_text()).
+Unity: runs a development build of the project (rebuilt only when Assets change; the first build takes minutes) with the same steps; positions use the scene spec's convention; call is Godot-only (use set, probe "var:<name>", ui and ui_action steps instead); probes: dialogue_text(), dialogue_active, scene, player_position, ui_screen, cutscene_playing, fps, save_exists, var:<name>, exists:<node>, or a dialogue condition.
 Works on any Godot game, also ones Game Forge did not make: the player is the gf_player/player group or the first CharacterBody; walk_to places a non-Game-Forge player in front of the node and turns it to face it.
 Example: walk to the shopkeeper, press E, screenshot, choose option 1, screenshot.`,
     inputSchema: {
@@ -575,7 +576,7 @@ server.registerTool(
 Presets: ${Object.keys(LIGHTING_PRESETS).join(", ")}; every field overrides the preset (tonemap, exposure, sky colours, sun colour/angle/softness, ambient, glow/bloom, SSAO, SSIL, SDFGI bounce light, distance and volumetric fog, contrast/saturation, LUT).
 lights adds or replaces practical lights by name (lamps, candles with flicker, neon, windows, light shafts with fog_energy).
 Rules of thumb: one dominant key light and a contrasting fill; warm practicals against a cool ambient at night; keep faces readable; check the image for blown highlights (pure white areas) and crushed blacks.
-Godot: full. Unreal: sun, fog, exposure, contrast/saturation, bloom. Unity: not applied yet.`,
+Godot: full. Unity (built-in pipeline): gradient sky, sun, trilight or flat ambient, fog, tonemapping, exposure, bloom, contrast/saturation, vignette and practical lights with flicker; SSAO/SSIL/SDFGI/SSR/LUT are skipped (warned). Unreal: sun, fog, exposure, contrast/saturation, bloom.`,
     inputSchema: {
       scene: sceneName,
       lighting: lightingSchema.default({}),
@@ -642,7 +643,7 @@ server.registerTool(
   "vfx_create",
   {
     title: "Add particle effects to a scene",
-    description: `VFX artist tool: add or replace (by name) particle effects in a scene and rebuild it. Presets: ${VFX_PRESETS.join(", ")} (fire and magic also add a flickering light). Tune intensity, size_scale, color, lifetime and the emission box; rain/snow/leaves/dust/fireflies/mist cover an area around their position. Use steam on kettles and pots, embers over fires, dust motes in sunbeams, drips under gutters. Godot only for now.`,
+    description: `VFX artist tool: add or replace (by name) particle effects in a scene and rebuild it. Presets: ${VFX_PRESETS.join(", ")} (fire and magic also add a flickering light). Tune intensity, size_scale, color, lifetime and the emission box; rain/snow/leaves/dust/fireflies/mist cover an area around their position. Use steam on kettles and pots, embers over fires, dust motes in sunbeams, drips under gutters. Godot and Unity (ParticleSystem); in Unity the frames come from a development build, the first one takes a few minutes.`,
     inputSchema: {
       scene: sceneName,
       effects: z.array(vfxSchema).default([]),
@@ -694,7 +695,7 @@ server.registerTool(
   "ui_build",
   {
     title: "Build the game UI (menus, settings, pause, HUD)",
-    description: `UI designer tool (Godot): write res://ui/ui.json and generate playable screens that share one theme.
+    description: `UI designer tool (Godot; Unity with UI Toolkit, no packages needed): write the UI spec and generate playable screens that share one theme. Unity: Resources/GameForge/ui.json, a main_menu scene first in Build Settings, and pause/HUD added to every Game Forge scene; screenshots come from a development build.
 Screens: any name; main_menu becomes the scene that runs first; pause opens with Esc during play; settings (or settings:true on a screen) shows volume sliders per bus (master, music, effects, voices, ambience), language, text size, subtitles and fullscreen, saved to user://settings.cfg.
 Button actions: start (new game -> start_scene), continue (load save; hidden when there is none), save, resume, main_menu, quit, back, screen:<name>.
 hud: labels bound to game variables, e.g. {"text": {"en": "Coins: {gold}", "es": "Monedas: {gold}"}, "corner": "top_right", "visible_if": "has_map"}.
@@ -732,7 +733,7 @@ server.registerTool(
   "engine_profile",
   {
     title: "Profile a scene (FPS, draw calls, memory)",
-    description: "Technical artist tool (Godot): run the scene in a real window, optionally walk the player through it, and measure average and worst frame time, FPS, draw calls, primitives (triangles), objects, video/texture memory and node count. Budgets for a quality indie game on a mid-range PC at 1080p: 60 FPS (16.6 ms avg, worst under 33 ms), under 2000 draw calls, under 2 M primitives on screen, texture memory under 1.5 GB. If over budget: model_optimize (decimate, LODs), fewer lights with shadows, box collisions for props, smaller textures, disable SDFGI/SSIL.",
+    description: "Technical artist tool (Godot, Unity development build): run the scene in a real window, optionally walk the player through it, and measure average and worst frame time, FPS, draw calls, primitives (triangles), objects, video/texture memory and node count. Budgets for a quality indie game on a mid-range PC at 1080p: 60 FPS (16.6 ms avg, worst under 33 ms), under 2000 draw calls, under 2 M primitives on screen, texture memory under 1.5 GB. If over budget: model_optimize (decimate, LODs), fewer lights with shadows, box collisions for props, smaller textures, disable SDFGI/SSIL.",
     inputSchema: {
       scene: z.string().optional().describe("res://scenes/x.tscn (default: main scene)"),
       frames: z.number().int().min(30).max(3000).default(300),
@@ -755,7 +756,7 @@ server.registerTool(
       if (worst.primitives > 2_000_000) over.push(`${worst.primitives} primitives (> 2 M)`);
       if (worst.texture_mem_mb > 1536) over.push(`${worst.texture_mem_mb} MB textures (> 1.5 GB)`);
     }
-    return textResult({ ok: r.report.ok, samples: prof, within_budget: over.length === 0, over_budget: over, errors: r.report.errors, note: "Measured on this PC with vsync possibly capping FPS; compare scenes against each other and against the budget." }, r.screenshots.slice(0, 4));
+    return textResult({ ok: r.report.ok, samples: prof, within_budget: over.length === 0, over_budget: over, errors: r.report.errors, notes: r.report.notes, note: "Measured on this PC with vsync possibly capping FPS; compare scenes against each other and against the budget." }, r.screenshots.slice(0, 4));
   }),
 );
 

@@ -399,9 +399,16 @@ namespace GameForge
 {
     public static class GFInput
     {
+        // keys pressed by the playtest driver (GFPlaytest) or any script; read together with the real keyboard
+        public static readonly System.Collections.Generic.HashSet<KeyCode> VirtualHeld = new System.Collections.Generic.HashSet<KeyCode>();
+        public static readonly System.Collections.Generic.HashSet<KeyCode> VirtualDown = new System.Collections.Generic.HashSet<KeyCode>();
+        public static bool Held(KeyCode k) => VirtualHeld.Contains(k) || RealHeld(k);
+        public static bool Down(KeyCode k) => VirtualDown.Contains(k) || RealDown(k);
+        /// <summary>Frozen while a cutscene or a menu owns the screen.</summary>
+        public static bool Blocked;
 #if ENABLE_LEGACY_INPUT_MANAGER
-        public static bool Held(KeyCode k) => Input.GetKey(k);
-        public static bool Down(KeyCode k) => Input.GetKeyDown(k);
+        static bool RealHeld(KeyCode k) => Input.GetKey(k);
+        static bool RealDown(KeyCode k) => Input.GetKeyDown(k);
         public static Vector2 MouseDelta => new Vector2(Input.GetAxisRaw("Mouse X"), Input.GetAxisRaw("Mouse Y")) * 8f;
         public static bool RightMouse => Input.GetMouseButton(1);
 #elif ENABLE_INPUT_SYSTEM
@@ -411,13 +418,13 @@ namespace GameForge
             if (k >= KeyCode.Alpha0 && k <= KeyCode.Alpha9) return Key.Digit0 + (k - KeyCode.Alpha0);
             return Enum.TryParse<Key>(k.ToString(), out var key) ? key : Key.None;
         }
-        public static bool Held(KeyCode k) { var kb = Keyboard.current; var m = Map(k); return kb != null && m != Key.None && kb[m].isPressed; }
-        public static bool Down(KeyCode k) { var kb = Keyboard.current; var m = Map(k); return kb != null && m != Key.None && kb[m].wasPressedThisFrame; }
+        static bool RealHeld(KeyCode k) { var kb = Keyboard.current; var m = Map(k); return kb != null && m != Key.None && kb[m].isPressed; }
+        static bool RealDown(KeyCode k) { var kb = Keyboard.current; var m = Map(k); return kb != null && m != Key.None && kb[m].wasPressedThisFrame; }
         public static Vector2 MouseDelta => Mouse.current != null ? Mouse.current.delta.ReadValue() : Vector2.zero;
         public static bool RightMouse => Mouse.current != null && Mouse.current.rightButton.isPressed;
 #else
-        public static bool Held(KeyCode k) => false;
-        public static bool Down(KeyCode k) => false;
+        static bool RealHeld(KeyCode k) => false;
+        static bool RealDown(KeyCode k) => false;
         public static Vector2 MouseDelta => Vector2.zero;
         public static bool RightMouse => false;
 #endif
@@ -473,7 +480,8 @@ namespace GameForge
 
         void Update()
         {
-            bool busy = DialogueActive;
+            bool busy = DialogueActive || GFInput.Blocked;
+            if (GFInput.Blocked) return; // a cutscene or menu drives the camera
             if (GFInput.RightMouse) { var d = GFInput.MouseDelta * mouseSensitivity; _yaw += d.x; _pitch = Mathf.Clamp(_pitch - d.y, -20f, 75f); }
             if (GFInput.Held(KeyCode.Q)) _yaw -= 120f * Time.deltaTime;
             if (GFInput.Held(KeyCode.R)) _yaw += 120f * Time.deltaTime;
@@ -492,6 +500,16 @@ namespace GameForge
                 model.rotation = Quaternion.Slerp(model.rotation, Quaternion.LookRotation(dir), Mathf.Clamp01(12f * Time.deltaTime));
             GFAnimUtil.Play(_anim, dir.sqrMagnitude > 0.0025f ? "walk" : "idle");
             UpdateCamera(Time.deltaTime);
+        }
+
+        /// <summary>Turn the player and the camera towards a point (used by cutscenes and the playtest driver).</summary>
+        public void Face(Vector3 p)
+        {
+            var to = p - transform.position; to.y = 0;
+            if (to.sqrMagnitude < 1e-4f) return;
+            _yaw = Quaternion.LookRotation(to).eulerAngles.y;
+            if (model) model.rotation = Quaternion.Euler(0, _yaw, 0);
+            UpdateCamera(1f);
         }
 
         void UpdateCamera(float dt)
@@ -532,7 +550,7 @@ namespace GameForge
 
         void Update()
         {
-            if (!_talking && PlayerNear && GFInput.Down(KeyCode.E) && !(GFDialogueBox.Instance && GFDialogueBox.Instance.IsActive)) Talk();
+            if (!_talking && !GFInput.Blocked && PlayerNear && GFInput.Down(KeyCode.E) && !(GFDialogueBox.Instance && GFDialogueBox.Instance.IsActive)) Talk();
         }
 
         public void Talk()
@@ -555,7 +573,7 @@ namespace GameForge
 
         void OnGUI()
         {
-            if (_talking || !PlayerNear || Camera.main == null) return;
+            if (_talking || GFInput.Blocked || !PlayerNear || Camera.main == null) return;
             var sp = Camera.main.WorldToScreenPoint(transform.position + Vector3.up * 2.25f);
             if (sp.z < 0) return;
             var style = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
@@ -597,7 +615,7 @@ namespace GameForge.EditorTools
     [Serializable] public class SObj { public string name; public string model; public string primitive; public float[] position; public float rotation_y; public float[] scale; public float[] size; public string color; public bool collision = true; }
     [Serializable] public class SNpc { public string name; public string model; public string dialogue; public string display_name; public float[] position; public float rotation_y; public float[] scale; public float interact_radius = 2.6f; }
     [Serializable] public class SPlayer { public bool enabled; public string model; public float[] position; public float rotation_y; public string camera = "third_person"; public float camera_distance = 6f; public float speed = 4.5f; }
-    [Serializable] public class SLight { public string type = "omni"; public float[] position; public float[] rotation; public string color; public float energy = 2f; public float range = 8f; public bool shadows; }
+    [Serializable] public class SLight { public string name; public string type = "omni"; public float[] position; public float[] rotation; public string color; public float energy = 2f; public float range = 8f; public float angle; public bool shadows; public float flicker; }
     [Serializable] public class SSpec
     {
         public string name; public string sky = "day"; public bool fog; public float fog_density = 0.01f; public float sun_yaw = 35f;
@@ -774,8 +792,10 @@ namespace GameForge.EditorTools
             // lights
             foreach (var l in spec.lights ?? new SLight[0])
             {
-                var lg = new GameObject("Light");
+                var lg = new GameObject(string.IsNullOrEmpty(l.name) ? "Light" : l.name);
                 var li = lg.AddComponent<Light>();
+                if (l.angle > 0) li.spotAngle = l.angle * 2f;
+                if (l.flicker > 0) lg.AddComponent<GameForge.GFFlicker>().amount = l.flicker;
                 li.type = l.type == "spot" ? LightType.Spot : LightType.Point;
                 li.color = Col(l.color, new Color(1f, 0.85f, 0.63f));
                 li.intensity = l.energy; li.range = l.range;
@@ -845,6 +865,7 @@ namespace GameForge.EditorTools
                 }
             }
             if (!string.IsNullOrEmpty(spec.hud_hint)) new GameObject("HUD").AddComponent<GameForge.GFHud>().hint = spec.hud_hint;
+            GFStudioBuilder.Apply(Arg("-gfStudio"), spec.name);
 
             Directory.CreateDirectory("Assets/GameForge/Scenes");
             var scenePath = "Assets/GameForge/Scenes/" + spec.name + ".unity";

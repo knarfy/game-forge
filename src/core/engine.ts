@@ -8,6 +8,7 @@ import {
   unrealSubsystemH, UNREAL_SUBSYSTEM_CPP, UNREAL_IMPORT_PY,
 } from "./templates.js";
 import { UNITY_DATA, UNITY_EXPR, UNITY_RUNNER, UNITY_BOX, UNITY_GAMEPLAY, UNITY_SCENE_BUILDER } from "./templates_unity.js";
+import { UNITY_STUDIO, UNITY_UI, UNITY_PLAYTEST, UNITY_POST_SHADER, UNITY_SKY_SHADER, UNITY_STUDIO_EDITOR, UNITY_BUILD, splitMonoBehaviours } from "./templates_unity_studio.js";
 import { GODOT_DIALOGUE, GODOT_DIALOGUE_BOX, GODOT_PLAYER, GODOT_NPC, GODOT_ANIM, GODOT_SCENE_BUILDER, GODOT_PLAYTEST } from "./templates_godot.js";
 import { GODOT_GAME, GODOT_UI, GODOT_VFX, GODOT_CUTSCENE, GODOT_FACE } from "./templates_godot_studio.js";
 
@@ -16,6 +17,8 @@ export function engineDir(root: string, cfg: GameForgeConfig): string {
 }
 
 function write(file: string, content: string | Buffer): void {
+  // unchanged files keep their mtime, so engines do not reimport and cached builds stay valid
+  if (fs.existsSync(file) && Buffer.from(content).equals(fs.readFileSync(file))) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, content);
 }
@@ -375,13 +378,21 @@ export function installRuntime(root: string, cfg: GameForgeConfig): string[] {
     }
   } else if (cfg.engine === "unity") {
     const base = path.join(edir, "Assets", "GameForge", "Scripts");
-    write(path.join(base, "GFDialogueData.cs"), UNITY_DATA);
-    write(path.join(base, "GFDialogue.cs"), UNITY_RUNNER);
-    write(path.join(base, "GFDialogueBox.cs"), UNITY_BOX);
-    write(path.join(base, "GFExpr.cs"), UNITY_EXPR);
-    write(path.join(base, "GFGameplay.cs"), UNITY_GAMEPLAY);
-    write(path.join(edir, "Assets", "GameForge", "Editor", "GFSceneBuilder.cs"), UNITY_SCENE_BUILDER);
-    out.push(base, path.join(edir, "Assets", "GameForge", "Editor"));
+    // one file per MonoBehaviour, named after it: required for the class to load from a scene in a built player
+    const sources: Record<string, string> = { GFDialogueData: UNITY_DATA, GFDialogue: UNITY_RUNNER, GFDialogueBox: UNITY_BOX, GFExpr: UNITY_EXPR, GFGameplay: UNITY_GAMEPLAY, GFStudio: UNITY_STUDIO, GFUi: UNITY_UI, GFPlaytest: UNITY_PLAYTEST };
+    for (const [file, code] of Object.entries(sources)) {
+      const { rest, files } = splitMonoBehaviours(code, file);
+      write(path.join(base, `${file}.cs`), rest);
+      for (const [cls, c] of Object.entries(files)) write(path.join(base, `${cls}.cs`), c);
+    }
+    const shaders = path.join(edir, "Assets", "GameForge", "Shaders");
+    write(path.join(shaders, "GFPost.shader"), UNITY_POST_SHADER);
+    write(path.join(shaders, "GFSkyGradient.shader"), UNITY_SKY_SHADER);
+    const editor = path.join(edir, "Assets", "GameForge", "Editor");
+    write(path.join(editor, "GFSceneBuilder.cs"), UNITY_SCENE_BUILDER);
+    write(path.join(editor, "GFStudioBuilder.cs"), UNITY_STUDIO_EDITOR);
+    write(path.join(editor, "GFBuild.cs"), UNITY_BUILD);
+    out.push(base, shaders, editor);
   } else {
     const src = path.join(edir, "Source");
     if (fs.existsSync(src)) {

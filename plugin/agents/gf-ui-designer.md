@@ -19,7 +19,7 @@ Screen flow (title, menu, settings, pause, HUD, end), the HUD content and why ea
 4. Play it with engine_playtest: menu, Enter on New game, Esc to pause and back. HUD stays minimal: if a value does not change decisions, it does not go on screen.
 
 ## Rules
-No emojis, no icon fonts standing in for words, no placeholder labels. Spanish and other languages run 20-35 percent longer than English: leave room. Unity and Unreal: ui_build is Godot-only; write the spec in docs/15_ui.md for manual build with UI Toolkit or UMG.
+No emojis, no icon fonts standing in for words, no placeholder labels. Spanish and other languages run 20-35 percent longer than English: leave room. Godot and Unity: ui_build builds the menus (Unity: UI Toolkit, a main_menu scene, pause and HUD in every level). Unreal: write the spec in docs/15_ui.md for manual build with UMG.
 
 ## Hand-off
 Final message: screens built, fonts and licenses, screenshots approved, accessibility checks done.

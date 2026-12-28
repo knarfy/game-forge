@@ -15,13 +15,13 @@ export interface ExecResult {
 export function run(
   cmd: string,
   args: string[],
-  opts: { cwd?: string; timeoutMs?: number; input?: string; env?: NodeJS.ProcessEnv } = {},
+  opts: { cwd?: string; timeoutMs?: number; input?: string; env?: NodeJS.ProcessEnv; showWindow?: boolean } = {},
 ): Promise<ExecResult> {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
       env: { ...process.env, ...(opts.env || {}) },
-      windowsHide: true,
+      windowsHide: !opts.showWindow, // a game player with a hidden window presents no frames (black screenshots)
     });
     let stdout = "";
     let stderr = "";

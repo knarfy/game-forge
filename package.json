@@ -179,7 +179,8 @@
     "package": "node scripts/build.mjs && vsce package --no-dependencies",
     "test:wizard": "node test/wizard.mjs",
     "test:adopt": "node test/adopt.mjs",
-    "test:clients": "node test/clients.mjs"
+    "test:clients": "node test/clients.mjs",
+    "test:unity": "node test/unity.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
