@@ -20,6 +20,7 @@ Y si pides *"hazme un juego"* sin dar ninguna idea, el comando **`/new-game`** p
 
 **Extensión VS Code**: registra los MCP para los agentes de VS Code, añade un panel **Assets** (barra lateral), un **visor 3D** para `.glb` (con animaciones, alambre y giro), y los comandos:
 - `Game Forge: New Game (wizard)`: asistente para empezar un juego (también con el botón de cohete del panel Assets). Ver abajo.
+- `Game Forge: Connect AI Chats (Claude Code, Antigravity, Copilot)`: prepara el proyecto abierto para los tres chats. Útil en proyectos creados con versiones anteriores; los proyectos nuevos ya quedan conectados. Ver *Usar Game Forge desde otros chats*.
 - `Game Forge: Review Existing Game`: revisa, mejora o termina un juego que ya tienes, hecho a mano o con otra IA (también con el botón de lista del panel Assets). Ver *Revisar un juego existente*.
 - `Game Forge: Initialize Game Project`: crea `gameforge.config.json`, `assets/`, `.mcp.json` y `.claude/skills/` para Claude Code.
 - `Game Forge: Set API Key`: ElevenLabs, OpenAI, Stability y Meshy (se guardan en `~/.gameforge/keys.json`).
@@ -60,6 +61,18 @@ Cómo trabaja:
 6. En los modos Mejorar y Terminar: plan en `docs/review_plan.md`, arreglos uno a uno verificados con tests, `engine_check` y capturas, y una segunda revisión con las notas antes y después.
 
 `quality_audit` añade para estos juegos tres comprobaciones: escenas hechas con primitivas (cajas, cilindros, nodos CSG), demasiado texto flotante en el mundo (Label3D) y juegos que deben salir en varios idiomas con los textos escritos a mano en el código. `engine_check` explica además los ciclos de carga (un script que precarga la escena que lo usa).
+
+## Usar Game Forge desde otros chats
+
+Al crear o revisar un proyecto, Game Forge deja preparados los ficheros que lee cada chat, así que `/new-game` y `/review-game` funcionan en todos:
+
+| Chat | Qué escribe Game Forge en el proyecto | Estado |
+|---|---|---|
+| Claude Code | `.mcp.json`, `.claude/skills`, `.claude/agents`, `.claude/commands`, `CLAUDE.md` | Probado de principio a fin |
+| Antigravity | `.agents/plugins/game-forge/` (los 22 agentes, las skills y los 5 servidores MCP), `.agents/skills/new-game` y `review-game` (los comandos `/`), `AGENTS.md` | Probado con su CLI: carga el plugin, ejecuta las herramientas MCP, expande `/review-game` y arranca los agentes `gf-*` como subagentes |
+| GitHub Copilot | `.github/prompts/*.prompt.md` (los comandos `/`), `.github/agents/*.agent.md` (los agentes), `AGENTS.md`; los servidores MCP los registra la propia extensión | Ficheros generados y comprobados; sin prueba de una partida completa |
+
+En Antigravity, tras conectar un proyecto, recarga la ventana (o abre un chat nuevo) para que cargue el plugin. Si el proyecto ya existía, ejecuta antes `Game Forge: Connect AI Chats`. Game Forge nunca sobrescribe un `CLAUDE.md` o `AGENTS.md` que ya tengas.
 
 ## Estudio de agentes (`/new-game`)
 

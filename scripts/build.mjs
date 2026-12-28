@@ -62,6 +62,45 @@ function checkFrontmatter() {
   if (bad.length) { console.error("Invalid frontmatter:\n  " + bad.join("\n  ")); process.exit(1); }
 }
 
+/** Claude Code commands become skills for clients that have no command files (Antigravity, Copilot prompt files):
+ *  same instructions, the arguments are whatever the user wrote after the slash command. */
+function commandAsSkill(file, delegation) {
+  const txt = fs.readFileSync(file, "utf8").replace(/\r\n/g, "\n");
+  const m = txt.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  const name = path.basename(file, ".md");
+  const desc = (m[1].match(/^description:\s*(.*)$/m) || [, '""'])[1];
+  const body = m[2].replace(/\$ARGUMENTS/g, "whatever the user wrote after /" + name + " (may be empty)");
+  return { name, desc, body: body.trimEnd() + "\n\n" + delegation + "\n" };
+}
+
+const DELEGATION_AGY = "## Specialist agents in this client\nThe specialists (gf-*) are the agents of the game-forge plugin. Where the playbook says to run an agent with the Agent tool, start it as a subagent with that agent. If a subagent cannot be started, read its instructions in .agents/plugins/game-forge/agents/<name>.md and do that phase yourself, then continue. Ask the user questions as a short numbered list.";
+const DELEGATION_COPILOT = "## Specialist agents in this client\nThe playbooks are in .claude/skills/<skill>/SKILL.md and the specialists in .github/agents/<name>.agent.md. Where the playbook says to run an agent with the Agent tool, run it as a subagent (runSubagent) with those instructions if available; otherwise read the agent file and do that phase yourself, then continue. Ask the user questions as a short numbered list.";
+
+function assembleClients() {
+  // Antigravity: workspace plugin (.agents/plugins/game-forge: agents, skills; mcp_config.json is written per project) + the commands as workspace skills
+  const agy = path.join(root, "dist/agy");
+  fs.rmSync(agy, { recursive: true, force: true });
+  copyDir(path.join(root, "agents"), path.join(agy, "plugin", "agents"));
+  copyDir(path.join(root, "skills"), path.join(agy, "plugin", "skills"));
+  // Copilot (VS Code): prompt files for the slash commands + custom agents
+  const cop = path.join(root, "dist/copilot");
+  fs.rmSync(cop, { recursive: true, force: true });
+  fs.mkdirSync(path.join(cop, "prompts"), { recursive: true });
+  fs.mkdirSync(path.join(cop, "agents"), { recursive: true });
+  for (const f of fs.readdirSync(path.join(root, "commands")).filter((f) => f.endsWith(".md"))) {
+    const a = commandAsSkill(path.join(root, "commands", f), DELEGATION_AGY);
+    // slash commands: Antigravity expands /<name> only for workspace skills (.agents/skills), not plugin skills
+    fs.mkdirSync(path.join(agy, "skills", a.name), { recursive: true });
+    fs.writeFileSync(path.join(agy, "skills", a.name, "SKILL.md"), `---\nname: ${a.name}\ndescription: ${a.desc}\n---\n${a.body}`);
+    const c = commandAsSkill(path.join(root, "commands", f), DELEGATION_COPILOT);
+    fs.writeFileSync(path.join(cop, "prompts", `${c.name}.prompt.md`), `---\ndescription: ${c.desc}\nagent: agent\n---\n${c.body.replace(/the `([\w-]+)` skill/g, "the $1 skill (.claude/skills/$1/SKILL.md)")}`);
+  }
+  for (const f of fs.readdirSync(path.join(root, "agents")).filter((f) => f.endsWith(".md"))) {
+    const txt = fs.readFileSync(path.join(root, "agents", f), "utf8").replace(/\r\n/g, "\n").replace(/^(---\n[\s\S]*?)\nmodel:[^\n]*/, "$1").replace(/^(---\n[\s\S]*?)\ntools:[^\n]*/, "$1");
+    fs.writeFileSync(path.join(cop, "agents", f.replace(/\.md$/, ".agent.md")), txt);
+  }
+}
+
 function assemble() {
   checkFrontmatter();
   copyDir(path.join(root, "python"), path.join(root, "dist/python"));
@@ -78,7 +117,8 @@ function assemble() {
   copyDir(path.join(root, "skills"), path.join(plug, "skills"));
   copyDir(path.join(root, "agents"), path.join(plug, "agents"));
   copyDir(path.join(root, "commands"), path.join(plug, "commands"));
-  console.log("assembled dist/ and plugin/");
+  assembleClients();
+  console.log("assembled dist/, plugin/ and client integrations");
 }
 
 if (watch) {
