@@ -68,6 +68,7 @@ export function activate(ctx: vscode.ExtensionContext): void {
     vscode.commands.registerCommand("gameforge.installMusicGen", installLocalAI),
     vscode.commands.registerCommand("gameforge.installAudio", installAudioEngines),
     vscode.commands.registerCommand("gameforge.reviewGame", () => reviewGame(ctx)),
+    vscode.commands.registerCommand("gameforge.connectChats", () => connectChats(ctx)),
   );
 
   registerWizard(ctx, (root, o) => setupProject(ctx, root, o), () => {
@@ -165,12 +166,47 @@ function setupProject(ctx: vscode.ExtensionContext, root: string, o: { name: str
   // studio agents + /new-game command
   copyDir(path.join(ctx.extensionPath, "dist", "agents"), path.join(root, ".claude", "agents"));
   copyDir(path.join(ctx.extensionPath, "dist", "commands"), path.join(root, ".claude", "commands"));
-  const claudeMd = path.join(root, "CLAUDE.md");
-  if (!fs.existsSync(claudeMd) && cfg.adopted) {
-    fs.writeFileSync(claudeMd, `# ${name}\n\nExisting ${cfg.engine} game reviewed with Game Forge (mode: ${cfg.adopted.mode}, languages: ${cfg.languages.join(", ")}).\n\n- The game is the owner's: follow the game-review skill (/review-game). Inventory: docs/00_inventory.md; owner's goals: docs/00_brief.md; findings: docs/review/ and docs/review_report.md.\n- Original state: git commit ${cfg.adopted.original_commit || "(see docs/00_inventory.md)"}${cfg.adopted.branch ? `; changes go on the branch ${cfg.adopted.branch}, one commit per plan item` : ""}. In validate mode nothing in the game changes.\n- Use the Godot binary in gameforge.config.json (same version as the game). Keep the game's own tests and engine_check passing after every change.\n- Edit the game's own scenes and scripts in place (scene_edit/scene_build work only on Game Forge scenes). Game Forge source assets: ${cfg.assetsDir}/.\n- No emojis, no placeholder text, no primitive stand-ins in what you add; run quality_audit before calling anything done.${process.platform === "win32" ? "\n- This is Windows: the Python command is \`python\` (not python3)." : ""}\n`);
-  } else if (!fs.existsSync(claudeMd)) {
-    fs.writeFileSync(claudeMd, `# ${name}\n\nGame built with Game Forge (engine: ${cfg.engine}, languages: ${cfg.languages.join(", ")}).\n\n- Config: gameforge.config.json — generated assets: ${cfg.assetsDir}/ (manifest.json) — engine project: ${cfg.engineProjectDir}/\n- The client's brief is docs/00_brief.md (binding decisions; brief_get). Never contradict it.\n- Use the gameforge-* MCP tools and the game-forge skills to create music, voices, SFX, art, 3D models and dialogue, then engine_import_assets.\n- Keep every player-facing text in all languages.\n- To make a whole game, run /new-game (studio agents in .claude/agents, playbook in the game-studio skill). Follow docs/QUALITY_BAR.md: no emojis, no primitive stand-in characters (use model_human), no placeholder text, run quality_audit before calling anything done.\n- Godot scenes: change them with scene_edit and the scene tools; never edit scenes/generated/ (put hand edits in the inherited scenes/<name>.tscn).${process.platform === "win32" ? "\n- This is Windows: the Python command is `python` (not python3); prefer the Game Forge tools to ad-hoc scripts." : ""}\n`);
+  let guide = "";
+  if (cfg.adopted) {
+    guide = (`# ${name}\n\nExisting ${cfg.engine} game reviewed with Game Forge (mode: ${cfg.adopted.mode}, languages: ${cfg.languages.join(", ")}).\n\n- The game is the owner's: follow the game-review skill (/review-game). Inventory: docs/00_inventory.md; owner's goals: docs/00_brief.md; findings: docs/review/ and docs/review_report.md.\n- Original state: git commit ${cfg.adopted.original_commit || "(see docs/00_inventory.md)"}${cfg.adopted.branch ? `; changes go on the branch ${cfg.adopted.branch}, one commit per plan item` : ""}. In validate mode nothing in the game changes.\n- Use the Godot binary in gameforge.config.json (same version as the game). Keep the game's own tests and engine_check passing after every change.\n- Edit the game's own scenes and scripts in place (scene_edit/scene_build work only on Game Forge scenes). Game Forge source assets: ${cfg.assetsDir}/.\n- No emojis, no placeholder text, no primitive stand-ins in what you add; run quality_audit before calling anything done.${process.platform === "win32" ? "\n- This is Windows: the Python command is \`python\` (not python3)." : ""}\n`);
+  } else {
+    guide = (`# ${name}\n\nGame built with Game Forge (engine: ${cfg.engine}, languages: ${cfg.languages.join(", ")}).\n\n- Config: gameforge.config.json — generated assets: ${cfg.assetsDir}/ (manifest.json) — engine project: ${cfg.engineProjectDir}/\n- The client's brief is docs/00_brief.md (binding decisions; brief_get). Never contradict it.\n- Use the gameforge-* MCP tools and the game-forge skills to create music, voices, SFX, art, 3D models and dialogue, then engine_import_assets.\n- Keep every player-facing text in all languages.\n- To make a whole game, run /new-game (playbook in the game-studio skill; studio agents in .claude/agents for Claude Code, .agents/plugins/game-forge for Antigravity, .github/agents for Copilot). Follow docs/QUALITY_BAR.md: no emojis, no primitive stand-in characters (use model_human), no placeholder text, run quality_audit before calling anything done.\n- Godot scenes: change them with scene_edit and the scene tools; never edit scenes/generated/ (put hand edits in the inherited scenes/<name>.tscn).${process.platform === "win32" ? "\n- This is Windows: the Python command is `python` (not python3); prefer the Game Forge tools to ad-hoc scripts." : ""}\n`);
   }
+  // CLAUDE.md for Claude Code, AGENTS.md for Antigravity, Copilot, Codex and other agents; never overwrite the owner's files
+  for (const f of ["CLAUDE.md", "AGENTS.md"]) if (!fs.existsSync(path.join(root, f))) fs.writeFileSync(path.join(root, f), guide);
+  connectChatClients(ctx, root);
+}
+
+/** Antigravity (workspace plugin in .agents/plugins/game-forge) and GitHub Copilot (prompt files + custom agents):
+ *  the same skills, agents and MCP servers that Claude Code gets from .claude/ and .mcp.json. */
+function connectChatClients(ctx: vscode.ExtensionContext, root: string): void {
+  const dist = path.join(ctx.extensionPath, "dist");
+  const serversDir = path.join(runtimeDir(), "servers");
+  const servers = Object.fromEntries(SERVERS.map((s) => [s.id, { command: "node", args: [path.join(serversDir, `${s.id}.mjs`)], env: { GAMEFORGE_PROJECT: root } }]));
+  const agy = path.join(root, ".agents", "plugins", "game-forge");
+  for (const d of ["agents", "skills"]) fs.rmSync(path.join(agy, d), { recursive: true, force: true });
+  copyDir(path.join(dist, "agy", "plugin"), agy);
+  copyDir(path.join(dist, "agy", "skills"), path.join(root, ".agents", "skills")); // /new-game and /review-game
+  const version = (ctx.extension.packageJSON as { version: string }).version;
+  fs.writeFileSync(path.join(agy, "plugin.json"), JSON.stringify({ name: "game-forge", version, description: "Game Forge: studio agents, skills and MCP tools to make games with Godot, Unity and Unreal" }, null, 2) + "\n");
+  fs.writeFileSync(path.join(agy, "mcp_config.json"), JSON.stringify({ mcpServers: servers }, null, 2) + "\n");
+  const gh = path.join(root, ".github");
+  copyDir(path.join(dist, "copilot", "prompts"), path.join(gh, "prompts"));
+  copyDir(path.join(dist, "copilot", "agents"), path.join(gh, "agents"));
+}
+
+const t = (en: string, es: string): string => (vscode.env.language.toLowerCase().startsWith("es") ? es : en);
+
+async function connectChats(ctx: vscode.ExtensionContext): Promise<void> {
+  const root = workspaceRoot();
+  if (!root || !fs.existsSync(configPath(root))) {
+    vscode.window.showWarningMessage(t("Open a Game Forge project first (Initialize Game Project, New Game or Review Existing Game).", "Abre primero un proyecto de Game Forge (Initialize Game Project, New Game o Review Existing Game)."));
+    return;
+  }
+  connectChatClients(ctx, root);
+  const agentsMd = path.join(root, "AGENTS.md"), claudeMd = path.join(root, "CLAUDE.md");
+  if (!fs.existsSync(agentsMd) && fs.existsSync(claudeMd)) fs.copyFileSync(claudeMd, agentsMd);
+  vscode.window.showInformationMessage(t("Game Forge connected: Claude Code, Antigravity (.agents/plugins/game-forge) and Copilot (.github). Type /new-game or /review-game in the chat; in Antigravity reload the window first.", "Game Forge conectado: Claude Code, Antigravity (.agents/plugins/game-forge) y Copilot (.github). Escribe /new-game o /review-game en el chat; en Antigravity recarga antes la ventana."));
 }
 
 type GameForgeTools = NonNullable<ReturnType<typeof loadConfig>["tools"]>;

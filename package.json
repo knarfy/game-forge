@@ -51,6 +51,11 @@
         "icon": "$(checklist)"
       },
       {
+        "command": "gameforge.connectChats",
+        "title": "Game Forge: Connect AI Chats (Claude Code, Antigravity, Copilot)",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "gameforge.initProject",
         "title": "Game Forge: Initialize Game Project"
       },
@@ -166,7 +171,8 @@
     "test:studio": "node test/studio.mjs",
     "package": "node scripts/build.mjs && vsce package --no-dependencies",
     "test:wizard": "node test/wizard.mjs",
-    "test:adopt": "node test/adopt.mjs"
+    "test:adopt": "node test/adopt.mjs",
+    "test:clients": "node test/clients.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
