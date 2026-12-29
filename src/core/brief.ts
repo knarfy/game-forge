@@ -46,8 +46,14 @@ export const QUESTIONS: Question[] = [
     c("adventure", "Adventure", "Aventura"), c("action", "Action", "Acción"), c("rpg", "RPG", "RPG"), c("platformer", "Platformer", "Plataformas"),
     c("puzzle", "Puzzle", "Puzles"), c("horror", "Horror", "Terror"), c("survival", "Survival", "Supervivencia"), c("simulation", "Simulation / management", "Simulación / gestión"),
     c("cozy", "Cozy / life sim", "Cozy / vida tranquila"), c("strategy", "Strategy", "Estrategia"), c("racing", "Racing / driving", "Carreras / conducción"), c("shooter", "Shooter", "Disparos"),
-    c("stealth", "Stealth", "Sigilo"), c("narrative", "Narrative / walking sim", "Narrativo"), c("roguelike", "Roguelike", "Roguelike"), c("sports", "Sports", "Deportes"),
+    c("stealth", "Stealth", "Sigilo"), c("narrative", "Narrative / walking sim", "Narrativo"), c("roguelike", "Roguelike / roguelite", "Roguelike / roguelite"), c("sports", "Sports", "Deportes"),
+    c("incremental", "Incremental / idle", "Incremental / idle"), c("metroidvania", "Metroidvania", "Metroidvania"), c("soulslike", "Soulslike", "Soulslike"), c("hack_slash", "Hack and slash / beat 'em up", "Hack and slash / beat 'em up"),
+    c("fighting", "Fighting", "Lucha"), c("deckbuilder", "Card game / deckbuilder", "Cartas / deckbuilder"), c("tower_defense", "Tower defense", "Tower defense"), c("city_builder", "City builder", "Construcción de ciudades"),
+    c("tycoon", "Tycoon / business", "Tycoon / negocios"), c("farming", "Farming", "Granja"), c("sandbox", "Sandbox / crafting", "Sandbox / crafteo"), c("open_world", "Open world", "Mundo abierto"),
+    c("mystery", "Mystery / detective", "Misterio / detective"), c("point_click", "Point and click", "Point and click"), c("visual_novel", "Visual novel", "Novela visual"), c("rhythm", "Rhythm / music", "Ritmo / musical"),
+    c("bullet_hell", "Bullet hell / shoot 'em up", "Bullet hell / shoot 'em up"), c("party", "Party / minigames", "Party / minijuegos"), c("physics", "Physics sandbox", "Físicas"), c("educational", "Educational", "Educativo"),
   ] },
+  { id: "genre_other", step: "game", kind: "text", label: { en: "Another genre or mix", es: "Otro género o mezcla" }, help: { en: "If your genre is not in the list, or to describe the mix (e.g. \"cozy roguelike with deckbuilding\").", es: "Si tu género no está en la lista, o para describir la mezcla (p. ej. \"roguelike tranquilo con cartas\")." }, max: 200 },
   { id: "dimension", step: "game", kind: "single", label: { en: "2D or 3D", es: "2D o 3D" }, choices: [c("3d", "3D", "3D"), c("2d", "2D", "2D"), c("2.5d", "2.5D (3D world, 2D movement)", "2.5D (mundo 3D, movimiento 2D)")] },
   { id: "camera", step: "game", kind: "single", label: { en: "Camera", es: "Cámara" }, choices: [
     c("first_person", "First person", "Primera persona"), c("third_person", "Third person", "Tercera persona"), c("top_down", "Top-down", "Cenital"),
@@ -104,6 +110,7 @@ export interface GameBrief {
   name?: string;
   engine?: string;
   genre?: string[];
+  genre_other?: string;
   dimension?: string;
   camera?: string;
   length?: string;
