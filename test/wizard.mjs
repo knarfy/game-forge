@@ -72,8 +72,9 @@ ok((await js("document.querySelectorAll('nav button').length")) === 9, "9 steps 
 ok((await js("T('.opt','Unreal').textContent")).includes(es ? "no detectado" : "not detected"), "engine not installed is marked");
 await shot("01_engine.png");
 await js(`fill('${es ? "Título provisional" : "Working title"}','La Conservera'); clickOpt('Godot'); next()`);
-await js(`clickOpt('${es ? "Aventura" : "Adventure"}'); clickOpt('${es ? "Cozy" : "Cozy"}'); clickOpt('3D'); clickOpt('${es ? "Tercera persona" : "Third person"}'); next()`);
+await js(`clickOpt('${es ? "Aventura" : "Adventure"}'); clickOpt('${es ? "Cozy" : "Cozy"}'); clickOpt('Incremental'); fill('${es ? "Otro género" : "Another genre"}','con toques de gestión'); clickOpt('3D'); clickOpt('${es ? "Tercera persona" : "Third person"}')`);
 await shot("02_game.png");
+await js("next()");
 await js(`fill('${es ? "Ambientación" : "Setting"}','Un pueblo pesquero de la costa gallega en los años 50'); clickOpt('${es ? "Melancólico" : "Melancholic"}'); clickOpt('${es ? "Esperanzador" : "Hopeful"}'); clickOpt('${es ? "Estilizado" : "Stylized"}'); next()`);
 await js(`fill('${es ? "La idea" : "Premise"}','La conservera cierra y Rosa hereda la furgoneta de reparto de su padre.'); fill('${es ? "Protagonista" : "Protagonist"}','Rosa, 34 años, repartidora'); next()`);
 await js(`fill('${es ? "Cosas que tienen" : "Things that must"}','Una tienda donde comprar y vender\\nUna furgoneta de reparto que se pueda conducir\\n\\n'); next()`);
@@ -97,7 +98,7 @@ ok(!!fin && fin.launch === true && fin.folder === game, "finish posts answers, f
 // 4. the extension side: normalize, save, audit
 const { brief, errors } = W.normalizeBrief(fin.answers, "wizard");
 ok(errors.length === 0, `answers validate (${errors.join("; ") || "no errors"})`);
-ok(brief.engine === "godot" && brief.genre?.join() === "adventure,cozy" && brief.camera === "third_person", "single and multi choices kept");
+ok(brief.engine === "godot" && brief.genre?.join() === "adventure,cozy,incremental" && brief.genre_other === "con toques de gestión" && brief.camera === "third_person", "single and multi choices kept");
 ok(brief.must_have?.length === 2 && brief.avoid?.join() === "zombis,micropagos", "lists split per line, blank lines dropped");
 ok(JSON.stringify(brief.languages) === JSON.stringify(es ? ["es", "en"] : ["en", "es"]), "default languages kept after toggling French on and off");
 ok(!brief.length && !brief.audience, "unanswered questions stay open");
